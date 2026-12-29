@@ -720,7 +720,11 @@ function renderSwipe() {
       <button type="button" id="btn-fav">Geguckt + Gefällt mir ★</button>
     </div>
     ${undoHtml()}`;
-    void mountTrailer(el, current, true);
+    // Autoplay erst nach dem Anmelden (Malik, 2026-12-29): Vorher
+    // blockiert das Anmeldefenster die Seite, ein Trailer darf dann
+    // nicht schon laut im Hintergrund laufen. Ohne Account bleibt
+    // nur das Vorschaubild stehen, kein Video wird geladen.
+    if (state.user) void mountTrailer(el, current, true);
     const next = q.find((t) => t.name !== current.name);
     if (next) setTimeout(() => { void fetchTrailer(next, state.lang).catch(() => {}); }, 1500);
     $("#btn-geguckt").addEventListener("click", () => decideAnimated(current, "geguckt", false));
