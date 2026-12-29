@@ -521,10 +521,10 @@ function badgesHtml(t) {
 function platformLinksHtml(t) {
   const q = encodeURIComponent(displayTitle(t));
   const links = [];
-  if ((t.platforms || []).includes("netflix")) links.push(`<a href="https://www.netflix.com/search?q=${q}" target="_blank" rel="noopener">Bei Netflix suchen</a>`);
-  if ((t.platforms || []).includes("prime") || matchesExtras(t)) links.push(`<a href="https://www.amazon.de/s?k=${q}&i=instant-video" target="_blank" rel="noopener">Bei Prime Video suchen</a>`);
-  if ((t.platforms || []).includes("disney")) links.push(`<a href="https://www.disneyplus.com/de-de" target="_blank" rel="noopener">Disney+ öffnen</a>`);
-  if ((t.platforms || []).includes("rtlplus")) links.push(`<a href="https://plus.rtl.de" target="_blank" rel="noopener">RTL+ öffnen</a>`);
+  if ((t.platforms || []).includes("netflix")) links.push(`<a class="plink netflix" href="https://www.netflix.com/search?q=${q}" target="_blank" rel="noopener">Bei Netflix suchen</a>`);
+  if ((t.platforms || []).includes("prime") || matchesExtras(t)) links.push(`<a class="plink prime" href="https://www.amazon.de/s?k=${q}&i=instant-video" target="_blank" rel="noopener">Bei Prime Video suchen</a>`);
+  if ((t.platforms || []).includes("disney")) links.push(`<a class="plink disney" href="https://www.disneyplus.com/de-de" target="_blank" rel="noopener">Disney+ öffnen</a>`);
+  if ((t.platforms || []).includes("rtlplus")) links.push(`<a class="plink rtlplus" href="https://plus.rtl.de" target="_blank" rel="noopener">RTL+ öffnen</a>`);
   return links.length ? `<div class="platform-links">${links.join("")}</div>` : "";
 }
 function tagsHtml(t) {
@@ -916,7 +916,7 @@ function itemHtml(t) {
     <div class="item-actions">
       <button type="button" data-act="trailer" data-name="${esc(t.name)}">${playing ? "Trailer schließen" : "▶ Trailer"}</button>
       ${d.status !== "will" ? `<button type="button" class="green" data-act="will" data-name="${esc(t.name)}">→ Noch gucken</button>` : `<button type="button" class="red" data-act="geguckt" data-name="${esc(t.name)}">→ Geguckt</button>`}
-      ${d.status !== "geguckt" ? `<button type="button" class="red" data-act="geguckt" data-name="${esc(t.name)}">→ Geguckt</button>` : ""}
+      ${d.status !== "geguckt" && d.status !== "will" ? `<button type="button" class="red" data-act="geguckt" data-name="${esc(t.name)}">→ Geguckt</button>` : ""}
       <button type="button" class="white" data-act="fav" data-name="${esc(t.name)}">Geguckt + Gefällt mir ★</button>
       <button type="button" class="white" data-act="nein" data-name="${esc(t.name)}">Gefällt mir gar nicht</button>
       ${d.status !== "offen" || d.favorite ? `<button type="button" data-act="offen" data-name="${esc(t.name)}">Aus Liste entfernen · zurück zu Entdecken</button>` : ""}
