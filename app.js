@@ -363,6 +363,13 @@ function langToggleHtml() {
       <button type="button" class="lang-btn ${state.lang === "en" ? "on" : ""}" data-lang="en" aria-label="Englischer Trailer">Englisch</button>
     </span>`;
 }
+// Nur iPhone/iPad: Apple schaltet jeden neuen Trailer stumm,
+// deshalb blinkt dort ein Ton-Knopf als Hinweis (Malik,
+// 2026-12-29). Android und PC bekommen ihn nicht.
+function isIOS() {
+  return /iPhone|iPad|iPod/.test(navigator.userAgent)
+    || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
 function trailerHtml(title, autoplay, hideLang) {
   const thumbId = thumbIdOf(title);
   return `<div class="trailer-wrap" data-trailer="${esc(title.name)}">
@@ -372,7 +379,7 @@ function trailerHtml(title, autoplay, hideLang) {
     <div class="trailer-bar">
       <span>Trailer: ${esc(title.name)}${title.year ? ` (${title.year})` : ""}</span>
       <span class="spacer"></span>
-      <button type="button" class="lang-btn" data-sound-toggle aria-label="Trailer-Ton an oder aus">${lsGet("nextmovie-trailer-sound-v1", true) ? "🔊 Ton an" : "🔇 Ton aus"}</button>
+      ${isIOS() ? `<button type="button" class="lang-btn sound-blink" data-sound-on aria-label="Trailer-Ton anmachen">🔇 Ton anmachen</button>` : ""}
       ${hideLang ? "" : langToggleHtml()}
     </div>`;
 }
@@ -383,40 +390,44 @@ async function mountTrailer(container, title, autoplay) {
     const info = await fetchTrailer(title, state.lang);
     if (info.youtubeId) title.thumbYoutubeId = info.youtubeId;
     if (!document.body.contains(wrap)) return;
-    // Handy-Browser blockieren Autoplay mit Ton (Sina, 2026-12-29:
-    // nächstes Video blieb pausiert stehen). Auf Touch-Geräten
-    // deshalb stumm automatisch starten. Ton wird einmal per
-    // „Ton an"-Knopf eingeschaltet und dann gemerkt: Jeder nächste
-    // Trailer wird per YouTube-Befehl automatisch entstummt, statt
-    // bei jedem Video neu einschalten zu müssen. Am PC mit Ton.
+    // Angemeldet startet der Trailer immer automatisch, mit Ton,
+    // wo der Browser es erlaubt (Malik, 2026-12-29: keine
+    // Stumm-Funktion). Blockiert das Handy den Ton-Start und das
+    // Video bleibt pausiert stehen (iPhone-Test), wird derselbe
+    // Trailer nach kurzer Prüfung stumm neu gestartet, damit er
+    // wenigstens läuft statt auf Play zu warten.
     const touchDevice = window.matchMedia("(pointer: coarse)").matches;
-    const soundOn = lsGet("nextmovie-trailer-sound-v1", true);
-    // Ton an: direkt mit Ton starten (der Entscheidungs-Tipp zählt
-    // als Nutzeraktion). Stumm starten und danach entstummen hat
-    // das Handy dagegen pausiert (Test 2026-12-29). Ton aus: stumm
-    // automatisch starten, das geht immer.
-    const src = `https://www.youtube-nocookie.com/embed/${info.youtubeId}?autoplay=${autoplay ? 1 : 0}&playsinline=1&rel=0&enablejsapi=1${autoplay && touchDevice && !soundOn ? "&mute=1" : ""}`;
+    const src = `https://www.youtube-nocookie.com/embed/${info.youtubeId}?autoplay=${autoplay ? 1 : 0}&playsinline=1&rel=0&enablejsapi=1`;
     wrap.innerHTML = `<iframe src="${src}" title="Trailer: ${esc(displayTitle(title))}" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
     const frame = wrap.querySelector("iframe");
-    const ytCommand = (func, args = []) => {
-      try { frame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), "*"); } catch { /* egal */ }
-    };
-    if (autoplay && touchDevice && soundOn) {
-      // Falls der Browser den Ton-Start doch blockiert hat, einmal
-      // Play nachschieben, ohne zu entstummen (das pausiert sonst).
-      [800, 2000].forEach((ms) => setTimeout(() => {
-        if (!document.body.contains(frame)) return;
-        ytCommand("playVideo");
-      }, ms));
-    }
-    const soundBtn = container.querySelector("[data-sound-toggle]");
+    const soundBtn = container.querySelector("[data-sound-on]");
     if (soundBtn) soundBtn.addEventListener("click", () => {
-      const next = !lsGet("nextmovie-trailer-sound-v1", true);
-      lsSet("nextmovie-trailer-sound-v1", next);
-      soundBtn.textContent = next ? "🔊 Ton an" : "🔇 Ton aus";
-      if (next) { ytCommand("unMute"); ytCommand("setVolume", [100]); ytCommand("playVideo"); }
-      else ytCommand("mute");
+      const cmd = (func, args = []) => {
+        try { frame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), "*"); } catch { /* egal */ }
+      };
+      cmd("unMute"); cmd("setVolume", [100]); cmd("playVideo");
+      soundBtn.classList.remove("sound-blink");
+      soundBtn.textContent = "🔊 Ton an";
     });
+    if (autoplay && touchDevice) {
+      let playing = false;
+      const onMsg = (e) => {
+        try {
+          const d = typeof e.data === "string" ? JSON.parse(e.data) : e.data;
+          if (d && d.event === "onStateChange" && d.info === 1) playing = true;
+          if (d && d.event === "infoDelivery" && d.info && d.info.playerState === 1) playing = true;
+        } catch { /* egal */ }
+      };
+      window.addEventListener("message", onMsg);
+      frame.addEventListener("load", () => {
+        try { frame.contentWindow.postMessage(JSON.stringify({ event: "listening" }), "*"); } catch { /* egal */ }
+      });
+      setTimeout(() => {
+        window.removeEventListener("message", onMsg);
+        if (playing || !document.body.contains(frame)) return;
+        frame.src = `${src}&mute=1`;
+      }, 3500);
+    }
     if (info.language && info.language !== state.lang) {
       const bar = container.querySelector(".trailer-bar span");
       if (bar) bar.textContent = info.language === "en" ? "Nur englischer Trailer gefunden" : "Nur deutscher Trailer gefunden";
@@ -521,6 +532,15 @@ function tagsHtml(t) {
 }
 
 /* ---------------- Entscheidungen ---------------- */
+// Nach einer Entscheidung bleibt die Seite an derselben Stelle
+// stehen statt nach oben zu springen (Android-Handy, 2026-12-29:
+// man musste nach jedem Wischen wieder zu Trailer und Knöpfen
+// runterscrollen).
+function renderKeepingScroll() {
+  const y = window.scrollY;
+  renderAll();
+  requestAnimationFrame(() => window.scrollTo(0, y));
+}
 function decide(title, status, favorite) {
   if (!state.user) { openAuth(); return; }
   const before = decisionOf(title);
@@ -532,7 +552,7 @@ function decide(title, status, favorite) {
   else state.decisions[title.name] = next;
   void pushDecision(title, next);
   state.trailerClosedFor = null;
-  renderAll();
+  renderKeepingScroll();
 }
 /* Mini-Flug-Animation wie in der App: Geguckt links, Noch gucken
    rechts, Später oben rechts in die Ecke, Geguckt + Gefällt mir hoch
@@ -561,7 +581,7 @@ function skipLater(title) {
     state.laterOrder = [...state.laterOrder.filter((name) => name !== title.name), title.name];
     if (state.pinnedName === title.name) state.pinnedName = null;
     state.trailerClosedFor = null;
-    renderAll();
+    renderKeepingScroll();
   };
   if (!card || flying) { apply(); return; }
   flying = true;
