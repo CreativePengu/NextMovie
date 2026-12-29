@@ -972,7 +972,11 @@ function renderAll() {
 }
 
 /* ---------------- Account-Dialog ---------------- */
-let authMode = "signup";
+// Wer auf diesem Gerät schon einen Account hatte, landet direkt im
+// Einloggen statt bei „Account erstellen" (Malik, 2026-12-29: sonst
+// kam erst die falsche Bestätigungs-Mail-Meldung und Einloggen ging
+// erst beim zweiten Klick).
+let authMode = lsGet("nextmovie-has-account-v1", false) ? "login" : "signup";
 function openAuth() {
   $("#auth-dialog").hidden = false;
   // Ohne Account geht nichts: Dialog ist erst nach dem Einloggen
@@ -1045,11 +1049,25 @@ function wireAuth() {
           body: JSON.stringify({ email, password, options: { emailRedirectTo: location.origin + location.pathname } }),
         });
         if (data.access_token) {
+          lsSet("nextmovie-has-account-v1", true);
           saveSession(data);
           await loadUserAndDecisions();
           $("#auth-dialog").hidden = true;
           toast("Account erstellt – du startest frisch mit allen Titeln offen. Deine Listen werden in deinem Account gespeichert.");
+        } else if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+          // Diese E-Mail hat schon einen Account: kein neuer
+          // Bestätigungslink, sondern direkt mit den eingegebenen
+          // Daten einloggen – ein Klick reicht.
+          lsSet("nextmovie-has-account-v1", true);
+          const login = await authFetch("token?grant_type=password", {
+            method: "POST", body: JSON.stringify({ email, password }),
+          });
+          saveSession(login);
+          await loadUserAndDecisions();
+          $("#auth-dialog").hidden = true;
+          toast("Eingeloggt. Deine Listen sind da.");
         } else {
+          lsSet("nextmovie-has-account-v1", true);
           authMessage("Fast fertig: Wir haben dir eine Bestätigungs-Mail geschickt. Erst den Link in der Mail antippen, dann hier einloggen. Ohne Bestätigung bleibt der Account gesperrt, damit niemand eine fremde E-Mail-Adresse benutzen kann.", false);
           $("#auth-resend").hidden = false;
           authMode = "login"; updateAuthMode();
@@ -1058,6 +1076,7 @@ function wireAuth() {
         const data = await authFetch("token?grant_type=password", {
           method: "POST", body: JSON.stringify({ email, password }),
         });
+        lsSet("nextmovie-has-account-v1", true);
         saveSession(data);
         await loadUserAndDecisions();
         $("#auth-dialog").hidden = true;
