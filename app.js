@@ -1055,17 +1055,14 @@ function wireAuth() {
           $("#auth-dialog").hidden = true;
           toast("Account erstellt – du startest frisch mit allen Titeln offen. Deine Listen werden in deinem Account gespeichert.");
         } else if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-          // Diese E-Mail hat schon einen Account: kein neuer
-          // Bestätigungslink, sondern direkt mit den eingegebenen
-          // Daten einloggen – ein Klick reicht.
+          // Diese E-Mail hat schon einen Account (Malik, 2026-12-29):
+          // ehrlich sagen, dass er existiert, statt eine neue
+          // Bestätigungs-Mail zu behaupten. Die „Fast fertig"-
+          // Meldung gibt es nur bei wirklich neuer Registrierung.
           lsSet("nextmovie-has-account-v1", true);
-          const login = await authFetch("token?grant_type=password", {
-            method: "POST", body: JSON.stringify({ email, password }),
-          });
-          saveSession(login);
-          await loadUserAndDecisions();
-          $("#auth-dialog").hidden = true;
-          toast("Eingeloggt. Deine Listen sind da.");
+          authMode = "login"; updateAuthMode();
+          $("#auth-resend").hidden = true;
+          authMessage("Dieser Account existiert bereits. Bitte melde dich an.", true);
         } else {
           lsSet("nextmovie-has-account-v1", true);
           authMessage("Fast fertig: Wir haben dir eine Bestätigungs-Mail geschickt. Erst den Link in der Mail antippen, dann hier einloggen. Ohne Bestätigung bleibt der Account gesperrt, damit niemand eine fremde E-Mail-Adresse benutzen kann.", false);
