@@ -1,0 +1,464 @@
+============================================================
+NextMovie online stellen – Schritt für Schritt
+GitHub + Cloudflare Pages + Supabase, alles kostenlos
+============================================================
+
+So hängt es zusammen (einfach erklärt):
+- GitHub = der Ordner im Internet, in dem die Website-Dateien liegen.
+- Cloudflare Pages = macht aus den Dateien die echte Website mit
+  Adresse, z. B. nextmovie.pages.dev. Bei jedem Update auf GitHub
+  aktualisiert sich die Website von allein.
+- Supabase = die Datenbank: Accounts (E-Mail + Passwort), alle
+  Filme/Serien und die Listen der Nutzer.
+- Nachts um 3 Uhr prüft ein automatischer Job (GitHub Actions),
+  ob jeder Titel in Deutschland noch auf der angegebenen Plattform
+  läuft, und korrigiert die Datenbank. Die Website bleibt dabei
+  online, du musst dafür nichts hochladen.
+
+Diese ZIP ist der finale Stand vom 29.12.2026, gleicher Stand wie
+die App: Anmeldefunktion (jeder braucht einen eigenen Account mit
+E-Mail + Passwort, startet frisch mit allen Titeln offen, Listen
+werden pro Account gespeichert, du bekommst pro Registrierung
+eine Benachrichtigung per E-Mail nur mit der E-Mail-Adresse,
+niemals mit dem Passwort), Suchleiste bei Entdecken wie bei
+Netflix (G, GU, GUA … Guardians, Teile in Reihenfolge), kompakte
+Ansicht für Handy und PC ohne große leere Fläche auf der Karte
+und Mini-Bilder an den Titeln (offizielles YouTube-Vorschaubild
+des Trailers, keine kopierten Poster). Du musst nur noch die
+Dateien hochladen und Schritt 2b machen (Benachrichtigung).
+
+Kosten: 0 Euro. Nur eine eigene Domain (z. B. nextmovie.de) würde
+später ca. 10-15 Euro im Jahr kosten, die brauchst du am Anfang nicht.
+
+WICHTIG vorab:
+- Passwörter und geheime Schlüssel NIEMALS an Fritzi oder sonst
+  jemanden schicken. Auch nicht in Dateien hochladen, außer wo es
+  unten ausdrücklich steht.
+- Es gibt zwei Supabase-Schlüssel: "anon public" (darf in die
+  Website, steht in config.js) und "service_role" (GEHEIM, kommt
+  nur als GitHub-Secret in Schritt 7). Verwechsel die nicht.
+
+
+------------------------------------------------------------
+SCHRITT 1: ZIP entpacken
+------------------------------------------------------------
+1. ZIP-Datei herunterladen und entpacken.
+2. Du hast dann einen Ordner "nextmovie-website" mit Dateien wie
+   index.html, app.js, config.js und Unterordnern.
+3. Diese Anleitung (ANLEITUNG.txt) liegt auch darin.
+
+
+------------------------------------------------------------
+SCHRITT 2: Supabase-Projekt erstellen (Datenbank + Accounts)
+------------------------------------------------------------
+1. Auf supabase.com gehen, Account erstellen (E-Mail + Passwort),
+   falls noch nicht gemacht.
+2. "New project" anklicken.
+3. Name: nextmovie
+4. Database Password: ein starkes Passwort ausdenken und UNBEDINGT
+   aufschreiben/speichern. Das brauchst du selten, aber wenn, dann
+   wirklich.
+5. Region: "Central EU (Frankfurt)" wählen (nah an Deutschland).
+6. "Create new project" – dauert 1-2 Minuten.
+
+Danach die Datenbank-Tabellen anlegen:
+7. Links im Menü auf "SQL Editor", dann "New query".
+8. Die Datei supabase/schema.sql aus dem entpackten Ordner öffnen,
+   ALLES kopieren, in das große Textfeld einfügen, "Run" klicken.
+   Unten muss "Success" stehen.
+9. Nochmal "New query", jetzt die Datei supabase/seed.sql komplett
+   kopieren, einfügen, "Run". Das lädt alle 1.547 Filme und Serien
+   in die Datenbank (dauert ein paar Sekunden).
+10. Kontrolle: Links auf "Table Editor" -> Tabelle "titles":
+    da müssen jetzt über 1.500 Titel stehen.
+
+Accounts einstellen:
+11. Links auf "Authentication" -> "Providers" -> "Email" muss an
+    sein (ist Standard). "Confirm email" MUSS AN bleiben (Pflicht,
+    nicht ausschalten!): Der Account wird erst freigeschaltet,
+    wenn die Person den Link in der Bestätigungs-Mail antippt.
+    So kann niemand eine fremde E-Mail-Adresse benutzen. Ohne
+    Bestätigung kann man sich nicht einloggen.
+12. Mindest-Passwortlänge auf 8 stellen (Authentication ->
+    Providers -> Email bzw. "Password requirements", je nach
+    Supabase-Ansicht). Die Website verlangt schon 8 Zeichen.
+
+So funktionieren die Accounts (einfach erklärt):
+- Jeder registriert sich mit E-Mail + Passwort, bekommt eine
+  Bestätigungs-Mail und muss erst den Link darin antippen –
+  erst dann ist der Account freigeschaltet (so kann niemand
+  eine fremde E-Mail-Adresse benutzen). Danach startet er
+  frisch: alle Filme/Serien offen, er sortiert selbst ein.
+  Auch dein eigener neuer Account startet frisch mit allem
+  offen, alte Listen werden nicht übernommen.
+- Seine Entscheidungen stehen nur in seinem Account. Niemand
+  verändert die Liste für alle, und niemand sieht fremde Listen.
+- Das Passwort ist für NIEMANDEN lesbar, auch nicht für dich:
+  Gespeichert wird nur ein nicht umkehrbarer Hash. Du musst und
+  darfst Passwörter nicht bekommen – das wäre sogar ein
+  Sicherheitsproblem. Vergisst jemand sein Passwort, gibt es
+  "Passwort vergessen" per E-Mail.
+- Du bekommst pro bestätigter Registrierung (erst nach dem
+  Antippen des Bestätigungs-Links) eine Benachrichtigung per
+  E-Mail, nur mit der registrierten E-Mail-Adresse und der
+  Uhrzeit (Schritt 2b). Unbestätigte/fremde Adressen lösen
+  keine Benachrichtigung aus. Zusätzlich siehst du alle
+  Registrierungen in Supabase unter Table Editor ->
+  registrations und alle Accounts unter Authentication -> Users.
+- Legal: Ja, das ist erlaubt, solange es ehrlich in der
+  Datenschutzerklärung steht (ist schon eingebaut): E-Mail wird
+  für den Account gespeichert, du wirst über neue
+  Registrierungen informiert, keine Werbung damit, Passwort nie
+  sichtbar. Wichtig: die Adressen nicht für Werbung/Spam nutzen
+  und auf Wunsch Accounts löschen (Authentication -> Users ->
+  Nutzer löschen).
+
+
+------------------------------------------------------------
+SCHRITT 2b: Benachrichtigung bei jeder Registrierung
+------------------------------------------------------------
+Damit du pro neuer Registrierung eine E-Mail bekommst (nur die
+E-Mail-Adresse, nie das Passwort), braucht es einen kostenlosen
+E-Mail-Dienst (Resend, 100 Mails/Tag frei) und zwei geheime
+Werte im Supabase-Vault. Dauert ca. 5 Minuten.
+
+1. Auf resend.com gehen, Account erstellen – WICHTIG: mit
+   genau der E-Mail-Adresse, an die die Benachrichtigungen
+   gehen sollen (solange der Absender onboarding@resend.dev
+   ist, darf Resend nur an deine eigene Adresse schicken –
+   für Benachrichtigungen an dich reicht das völlig).
+2. In Resend links auf "API Keys" -> "Create API Key",
+   Name: nextmovie, Berechtigung "Sending access".
+   Den Schlüssel kopieren (wird nur einmal gezeigt).
+   Niemandem schicken, auch nicht Fritzi.
+3. In Supabase: "SQL Editor" -> "New query", diese zwei
+   Zeilen einfügen, Platzhalter ersetzen, "Run" klicken:
+
+   select vault.create_secret('HIER_RESEND_SCHLUESSEL', 'resend_api_key');
+   select vault.create_secret('HIER_DEINE_EMAIL', 'owner_notification_email');
+
+   HIER_RESEND_SCHLUESSEL = der Schlüssel aus Punkt 2
+   HIER_DEINE_EMAIL       = deine E-Mail für Benachrichtigungen
+                            (dieselbe wie bei Resend)
+4. Fertig. Ab jetzt schickt die Datenbank bei jeder neuen
+   Registrierung automatisch eine Mail an dich: Betreff
+   "NextMovie: Neue Registrierung", Inhalt nur E-Mail-Adresse
+   + Uhrzeit. Testen kannst du es in Schritt 5 mit einem
+   zweiten Account. Kommt keine Mail: Spam prüfen, in
+   Supabase Table Editor -> registrations gucken (da steht
+   jede Registrierung auch ohne Mail) und bei Resend unter
+   "Emails" nachsehen, ob was geschickt wurde.
+   Hinweis: schema.sql aus Schritt 2 muss dafür einmal
+   gelaufen sein (darin steht die Benachrichtigungs-Logik).
+   Wenn du schema.sql schon früher ausgeführt hast: einfach
+   nochmal komplett ausführen, das ist gefahrlos.
+
+
+------------------------------------------------------------
+SCHRITT 2c: Eigene Absender-E-Mail für Bestätigungs-Mails
+(PFLICHT, sonst kommt bei fremden Adressen NICHTS an)
+------------------------------------------------------------
+Wichtig, das war der Fehler beim Testen: Supabase hat einen
+eingebauten E-Mail-Versand, der ist aber nur zum Testen da:
+Er schickt NUR an Adressen aus deinem Supabase-Team und nur
+2 Mails pro Stunde für das ganze Projekt. Registriert sich
+jemand mit einer anderen E-Mail-Adresse, kommt dort einfach
+keine Bestätigungs-Mail an – genau das ist passiert.
+
+Lösung: eigene Absender-E-Mail über Resend (derselbe
+kostenlose Dienst wie in Schritt 2b). Dann schickt Supabase
+jede Bestätigungs-Mail automatisch selbst, an jede Adresse,
+ohne dass Fritzi oder du irgendwas freigeben müsst. Eine
+normale eigene E-Mail-Adresse (z. B. Gmail) reicht dafür
+nicht und wäre auch nicht gut – es braucht eine eigene
+Domain als Absender, z. B. noreply@nextmovie.de. Eine Domain
+kostet ca. 10-15 Euro im Jahr; ohne Domain darf Resend nur
+an deine eigene Adresse schicken (onboarding@resend.dev).
+
+1. Domain besorgen (falls noch keine da ist), z. B. bei
+   Cloudflare oder einem anderen Anbieter. Die Website kann
+   trotzdem erst mal auf der kostenlosen Cloudflare-Adresse
+   laufen, die Domain wird hier nur als Absender gebraucht.
+2. In Resend links auf "Domains" -> "Add Domain", deine
+   Domain eintragen. Resend zeigt dir ein paar DNS-Einträge
+   (SPF/DKIM). Diese Einträge bei deinem Domain-Anbieter
+   genauso eintragen und in Resend auf "Verify" warten,
+   bis "Verified" steht (kann ein paar Minuten dauern).
+3. In Resend einen API-Schlüssel erstellen (wie Schritt 2b,
+   Punkt 2; du kannst denselben nehmen oder einen zweiten
+   nur für den Versand machen). Niemandem schicken.
+4. In Supabase: "Authentication" -> "Emails" ->
+   "SMTP Settings" -> "Enable custom SMTP" anschalten und
+   eintragen:
+     Sender email:  noreply@DEINE-DOMAIN (z. B. nextmovie.de)
+     Sender name:   NextMovie
+     Host:          smtp.resend.com
+     Port:          465
+     Username:      resend
+     Password:      dein Resend-API-Schlüssel aus Punkt 3
+   "Save" klicken.
+5. In Supabase unter "Authentication" -> "Rate Limits" die
+   E-Mail-Grenze prüfen: Nach dem Anschalten stehen dort
+   30 Mails pro Stunde, das reicht für den Anfang locker.
+6. Testen: Auf der Website mit einer ANDEREN E-Mail-Adresse
+   (nicht deiner Team-Adresse) einen Account erstellen.
+   Die Bestätigungs-Mail muss jetzt automatisch ankommen,
+   Absender ist deine Domain. Link antippen, einloggen.
+
+Ab dann gilt: Bestätigungs-Mails und "Passwort vergessen"
+laufen komplett automatisch über Supabase + Resend. Niemand
+muss pro Registrierung etwas bestätigen oder freigeben –
+die Person bestätigt nur ihre eigene E-Mail-Adresse, und
+genau das soll sie ja. Du bekommst weiterhin nur die
+Benachrichtigung aus Schritt 2b (nur E-Mail-Adresse +
+Uhrzeit, nie ein Passwort).
+
+
+------------------------------------------------------------
+SCHRITT 3: Datenbank-Adresse in die Website eintragen
+------------------------------------------------------------
+1. In Supabase links unten auf "Project Settings" (Zahnrad),
+   dann "API" (oder "Data API").
+2. Dort stehen:
+   - Project URL, z. B. https://abcdefgh.supabase.co
+   - Project API keys: "anon public" und "service_role"
+3. Die Datei config.js im entpackten Ordner mit einem Texteditor
+   öffnen und die zwei Platzhalter ersetzen:
+   SUPABASE_URL      = deine Project URL
+   SUPABASE_ANON_KEY = der "anon public" Schlüssel
+4. Speichern. (Der service_role-Schlüssel kommt hier NICHT rein!)
+
+
+------------------------------------------------------------
+SCHRITT 4: Dateien auf GitHub hochladen
+------------------------------------------------------------
+1. Auf github.com einloggen (Account hast du schon).
+2. Oben rechts "+" -> "New repository".
+3. Name: nextmovie. Sichtbarkeit: "Private" ist okay (die Website
+   wird trotzdem öffentlich, nur der Code ist privat). KEIN Häkchen
+   bei "Add a README file".
+4. "Create repository" klicken.
+5. Auf der nächsten Seite "uploading an existing file" anklicken
+   (oder "Add file" -> "Upload files").
+6. Jetzt ALLE Dateien und Ordner AUS dem Ordner "nextmovie-website"
+   in das Upload-Feld ziehen (nicht den Ordner selbst, sondern
+   seinen Inhalt: index.html, app.js, config.js, data, supabase,
+   scripts, functions, .github usw.).
+7. Unten "Commit changes" klicken.
+8. Kontrolle: Oben im Repository muss es den Reiter "Actions"
+   geben und die Datei index.html muss in der Liste stehen.
+   Falls der Ordner ".github" beim Hochladen gefehlt hat (manche
+   Computer verstecken ihn): "Add file" -> "Create new file",
+   als Dateiname .github/workflows/nightly-check.yml eintragen
+   und den Inhalt der gleichnamigen Datei aus dem ZIP einfügen.
+
+
+------------------------------------------------------------
+SCHRITT 5: Cloudflare Pages verbinden (Website geht online)
+------------------------------------------------------------
+1. Auf dash.cloudflare.com einloggen (Account hast du schon).
+2. Links "Workers & Pages" -> "Create" -> Reiter "Pages" ->
+   "Connect to Git".
+3. GitHub verbinden und das Repository "nextmovie" auswählen.
+4. Einstellungen:
+   - Production branch: main
+   - Framework preset: None
+   - Build command: LEER lassen
+   - Build output directory: /  (nur ein Schrägstrich)
+5. "Save and Deploy" klicken. Nach ca. 1 Minute steht da deine
+   Adresse, z. B. https://nextmovie.pages.dev
+   (wenn der Name vergeben ist, hängt Cloudflare was dran, z. B.
+   nextmovie-abc.pages.dev – das ist normal.)
+6. Adresse öffnen und testen:
+   - Es kommt zuerst der Anmelde-Bildschirm (ohne Account geht
+     nichts, kein Gast-Modus).
+   - Account erstellen -> Bestätigungs-Mail kommt -> Link
+     antippen -> einloggen. Vor dem Antippen geht Einloggen
+     nicht (so muss es sein). Du startest frisch mit allen
+     Titeln offen.
+   - Ganz oben steht die Account-Leiste ("Angemeldet als ..."
+     und Abmelden), erst darunter Logo, Plattformen und Reiter.
+   - Ordner oben prüfen: Der Ordner "Gefällt mir gar nicht"
+     steht zwischen "Gefällt mir" und "Offen" und ist genauso
+     groß wie die anderen Ordner-Reiter – diese Titel fallen
+     nicht zurück in Offen. "Später" dagegen bleibt in Offen,
+     rutscht nur ans Ende und kommt später wieder.
+     Offen = 0 heißt: alles entschieden.
+   - An deine E-Mail muss die Benachrichtigung "NextMovie:
+     Neue Registrierung" kommen (nur deine Adresse, kein
+     Passwort). Wenn nicht: Schritt 2b prüfen.
+   - Wischen geht, Trailer startet auf Deutsch, Karte ist
+     kompakt ohne große leere Fläche.
+   - Ein paar Titel einsortieren, abmelden, wieder einloggen:
+     Listen müssen noch da sein. Mit einem zweiten Account
+     einloggen: Der muss wieder frisch bei allem offen
+     anfangen.
+
+
+------------------------------------------------------------
+SCHRITT 6: Supabase die Website-Adresse sagen
+------------------------------------------------------------
+Damit Bestätigungs-Mails und Passwort-Reset auf die richtige
+Seite zurückführen:
+1. In Supabase: "Authentication" -> "URL Configuration".
+2. Site URL: deine Cloudflare-Adresse aus Schritt 5,
+   z. B. https://nextmovie.pages.dev
+3. Redirect URLs: dieselbe Adresse nochmal eintragen und speichern.
+
+
+------------------------------------------------------------
+SCHRITT 7: Nächtliche 3-Uhr-Prüfung einschalten
+------------------------------------------------------------
+Die Prüfung braucht den geheimen Schlüssel, damit sie die
+Datenbank korrigieren darf. Der kommt als "Secret" zu GitHub –
+dort kann ihn niemand sehen, auch nicht im Code.
+
+1. In Supabase: Project Settings -> API -> "service_role"
+   Schlüssel kopieren. (Geheim halten!)
+2. Auf GitHub in dein Repository "nextmovie" ->
+   "Settings" -> links "Secrets and variables" -> "Actions".
+3. "New repository secret":
+   Name: SUPABASE_URL
+   Secret: deine Project URL (https://abcdefgh.supabase.co)
+4. Nochmal "New repository secret":
+   Name: SUPABASE_SERVICE_ROLE_KEY
+   Secret: der service_role-Schlüssel
+5. Oben Reiter "Actions" -> links "Nächtliche Prüfung (3 Uhr)"
+   -> "Run workflow" -> grüner Knopf. Damit testest du sie sofort,
+   statt bis nachts zu warten. Sie prüft alle Titel einzeln und
+   braucht dafür ein paar Minuten. Grünes Häkchen = alles gut.
+6. Ab jetzt läuft sie automatisch jede Nacht um 3:00 Uhr deutscher
+   Zeit (Sommer- und Winterzeit wird automatisch beachtet) und
+   korrigiert die Plattform-Angaben in der Datenbank. Die Website
+   zeigt danach automatisch die frischen Daten, ohne dass du eine
+   neue ZIP hochladen musst.
+
+Hinweise dazu:
+- GitHub pausiert Zeitpläne, wenn 60 Tage gar nichts im Repository
+  passiert. Einfach dann einmal von Hand "Run workflow" klicken
+  oder ein Update hochladen, dann läuft sie wieder.
+- Supabase pausiert kostenlose Projekte nach ca. 1 Woche ohne
+  Nutzung. Die nächtliche Prüfung hält das Projekt aktiv.
+
+
+------------------------------------------------------------
+SCHRITT 8: Rechtliches und Adresse prüfen
+------------------------------------------------------------
+Rechtliches ist schon fertig und enthält keine Platzhalter und
+keinen Namen: Der Hinweis (unabhängiges Projekt, keine Verbindung
+zu Netflix, Amazon, Disney oder RTL) steht unten auf der Seite,
+datenschutz.html beschreibt, was wirklich gespeichert wird. Eine
+Impressum-Seite mit deinem Namen und deiner Anschrift gibt es
+bewusst nicht.
+Ehrlich dazu: Eine öffentliche Website in Deutschland braucht
+normalerweise ein Impressum mit echtem Namen und Anschrift.
+Ohne das ist die Seite nicht vollständig rechtssicher – das ist
+deine Entscheidung, bevor du sie öffentlich teilst.
+Nur noch machen:
+1. In sitemap.xml die Adresse DEINE-ADRESSE.pages.dev durch deine
+   echte Adresse ersetzen.
+Cloudflare aktualisiert die Website danach von allein (ca. 1 Min).
+
+
+------------------------------------------------------------
+SCHRITT 9: Bei Google findbar machen
+------------------------------------------------------------
+1. Auf search.google.com/search-console mit Google-Account
+   einloggen.
+2. "Property hinzufügen" -> "URL-Präfix" -> deine Website-Adresse
+   eintragen.
+3. Bestätigung per "HTML-Tag": Google zeigt eine Zeile wie
+   <meta name="google-site-verification" content="..." />.
+   Diese Zeile in index.html oben in den <head>-Bereich einfügen
+   (auf GitHub bearbeiten) oder Fritzi schicken, dann baut er sie
+   in die nächste ZIP ein. Danach bei Google "Bestätigen".
+4. Links "Sitemaps" -> sitemap.xml eintragen -> Senden.
+5. Google braucht dann Tage bis Wochen, bis NextMovie in der
+   Suche auftaucht. Das ist normal und bei jeder neuen Seite so.
+
+
+------------------------------------------------------------
+UPDATES SPÄTER (wenn Fritzi was ändert)
+------------------------------------------------------------
+- Daten (welcher Titel wo läuft): automatisch jede Nacht, nichts
+  zu tun.
+- Design/Funktionen: Fritzi gibt dir eine neue ZIP. Du lädst die
+  geänderten Dateien auf GitHub hoch ("Add file" -> "Upload files",
+  gleiche Dateinamen überschreiben) und klickst "Commit changes".
+  Cloudflare stellt die neue Version automatisch online.
+  ACHTUNG: config.js nicht mit der Platzhalter-Version aus der
+  neuen ZIP überschreiben, sonst ist die Datenbank-Verbindung weg.
+  Einfach config.js beim Hochladen auslassen.
+- Neue Titel kommen mit den ZIP-Updates (neue seed.sql in Supabase
+  ausführen) – die nächtliche Prüfung korrigiert danach die
+  Verfügbarkeit aller Titel.
+
+
+------------------------------------------------------------
+WENN WAS NICHT GEHT
+------------------------------------------------------------
+- Website zeigt "Accounts werden eingerichtet":
+  config.js ist noch Platzhalter oder falsch ausgefüllt
+  (Schritt 3), oder die geänderte config.js wurde nicht auf
+  GitHub hochgeladen.
+- Keine Benachrichtigungs-Mail bei Registrierung:
+  Schritt 2b prüfen (Resend-Schlüssel + deine E-Mail im
+  Vault, dieselbe E-Mail wie bei Resend), Spam-Ordner
+  gucken, in Supabase Table Editor -> registrations steht
+  die Registrierung auch ohne Mail.
+- Account erstellt, aber keine Bestätigungs-Mail:
+  Fast immer Schritt 2c: Ohne eigene Absender-E-Mail
+  (Resend + eigene Domain in Supabase SMTP) schickt
+  Supabase nur an deine Team-Adresse und nur 2 Mails pro
+  Stunde – bei jeder anderen Adresse kommt nichts an.
+  Schritt 2c machen, dann auf der Website
+  "Bestätigungs-Mail erneut senden" antippen. Spam-Ordner
+  prüfen. In Supabase unter Authentication -> Users siehst
+  du, ob der Nutzer angelegt wurde und ob die E-Mail schon
+  bestätigt ist.
+- Einloggen geht nicht ("Email not confirmed"):
+  Das ist richtig so: Erst den Link in der Bestätigungs-Mail
+  antippen, dann einloggen. "Confirm email" in Supabase
+  (Schritt 11) darf nicht ausgeschaltet werden.
+- Trailer startet nicht:
+  Seite neu laden, anderen Titel probieren. Manche Trailer sind
+  auf YouTube nicht einbettbar, dann steht da ein Such-Link.
+- Nächtliche Prüfung rot/fehlgeschlagen:
+  Auf GitHub unter Actions den Lauf anklicken, Fehler lesen.
+  Meistens fehlen die zwei Secrets aus Schritt 7 oder der
+  service_role-Schlüssel ist falsch kopiert.
+- Website-Adresse zeigt alte Version:
+  1-2 Minuten warten (Cloudflare baut neu), dann Seite hart neu
+  laden (Strg+F5 am PC).
+
+
+------------------------------------------------------------
+RECHTLICH – ehrlich gesagt
+------------------------------------------------------------
+NextMovie ist so gebaut, dass es möglichst wenig Angriffsfläche
+gibt: eigener Name, keine Logos, keine kopierten Poster, nur
+Fakten (Titel, Jahr, Genre, Plattform), Mini-Bilder nur als
+offizielles YouTube-Vorschaubild des Trailers (lädt direkt von
+YouTube), Trailer nur als offizielle YouTube-Einbettung, Hinweis "keine Verbindung zu Netflix/Amazon/Disney/
+RTL" auf der Seite. 100 % Sicherheit gibt es im Recht nie, aber
+das Risiko ist damit klein. Impressum und Datenschutz (Schritt 8)
+musst du ausfüllen, bevor du die Seite öffentlich teilst. Sobald
+Geld ins Spiel kommt (Werbung, Spenden), vorher steuerlich und
+rechtlich beraten lassen.
+
+
+============================================================
+Reihenfolge zum Abhaken:
+[ ] 1 ZIP entpackt
+[ ] 2 Supabase-Projekt + schema.sql + seed.sql
+[ ] 2b Resend + Vault-Werte (Registrierungs-Benachrichtigung)
+[ ] 2c Eigene Absender-E-Mail: Domain in Resend verifizieren +
+       Supabase SMTP (sonst keine Bestätigungs-Mails an Fremde)
+[ ] 3 config.js ausgefüllt
+[ ] 4 GitHub-Repository + Dateien hochgeladen
+[ ] 5 Cloudflare Pages verbunden, Website läuft
+[ ] 6 Supabase URL Configuration gesetzt
+[ ] 7 GitHub-Secrets + 3-Uhr-Prüfung getestet
+[ ] 8 Impressum/Datenschutz ausgefüllt
+[ ] 9 Google Search Console + Sitemap
+============================================================

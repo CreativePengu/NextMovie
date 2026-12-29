@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Nach dem Online-Gang die Adresse unten durch deine echte
+     Website-Adresse ersetzen (z. B. https://nextmovie.pages.dev/)
+     und die Datei bei Google Search Console einreichen. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://DEINE-ADRESSE.pages.dev/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>
+</urlset>
