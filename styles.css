@@ -265,3 +265,11 @@ a{color:#7cc4ff}
   .undo-row{min-height:1.7rem}
   #footer{display:none}
 }
+
+/* Bugfix 2026-12-29: Entdecken-Karte blieb über jeder Liste
+   stehen, weil display:flex das hidden-Attribut überstimmt hat.
+   Listen stehen jetzt übereinander statt nebeneinander. */
+[hidden]{display:none!important}
+@media (min-width:900px){
+  #list-items{grid-template-columns:1fr}
+}
