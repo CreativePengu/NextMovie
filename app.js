@@ -391,17 +391,22 @@ async function mountTrailer(container, title, autoplay) {
     // bei jedem Video neu einschalten zu müssen. Am PC mit Ton.
     const touchDevice = window.matchMedia("(pointer: coarse)").matches;
     const soundOn = lsGet("nextmovie-trailer-sound-v1", true);
-    const src = `https://www.youtube-nocookie.com/embed/${info.youtubeId}?autoplay=${autoplay ? 1 : 0}&playsinline=1&rel=0&enablejsapi=1${autoplay && touchDevice ? "&mute=1" : ""}`;
+    // Ton an: direkt mit Ton starten (der Entscheidungs-Tipp zählt
+    // als Nutzeraktion). Stumm starten und danach entstummen hat
+    // das Handy dagegen pausiert (Test 2026-12-29). Ton aus: stumm
+    // automatisch starten, das geht immer.
+    const src = `https://www.youtube-nocookie.com/embed/${info.youtubeId}?autoplay=${autoplay ? 1 : 0}&playsinline=1&rel=0&enablejsapi=1${autoplay && touchDevice && !soundOn ? "&mute=1" : ""}`;
     wrap.innerHTML = `<iframe src="${src}" title="Trailer: ${esc(displayTitle(title))}" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
     const frame = wrap.querySelector("iframe");
     const ytCommand = (func, args = []) => {
       try { frame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), "*"); } catch { /* egal */ }
     };
     if (autoplay && touchDevice && soundOn) {
-      // Nach dem stummen Start entstummen und weiterlaufen lassen.
-      [600, 1500, 3000].forEach((ms) => setTimeout(() => {
+      // Falls der Browser den Ton-Start doch blockiert hat, einmal
+      // Play nachschieben, ohne zu entstummen (das pausiert sonst).
+      [800, 2000].forEach((ms) => setTimeout(() => {
         if (!document.body.contains(frame)) return;
-        ytCommand("unMute"); ytCommand("setVolume", [100]); ytCommand("playVideo");
+        ytCommand("playVideo");
       }, ms));
     }
     const soundBtn = container.querySelector("[data-sound-toggle]");
