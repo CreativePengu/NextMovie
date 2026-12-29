@@ -17,6 +17,6 @@
 // mit dem Hinweis „Accounts werden eingerichtet". Jeder braucht
 // einen eigenen Account, es gibt keinen Gast-Modus.
 window.NEXTMOVIE_CONFIG = {
-  SUPABASE_URL: "HIER_SUPABASE_URL_EINTRAGEN",
-  SUPABASE_ANON_KEY: "HIER_SUPABASE_ANON_KEY_EINTRAGEN",
+  SUPABASE_URL: "https://byhgqekqwjsdebesosjr.supabase.co/rest/v1/",
+  SUPABASE_ANON_KEY: "sb_publishable_a9SOL6Vv9dvnQXhLZ-E08g_Mxy3dGlD",
 };
