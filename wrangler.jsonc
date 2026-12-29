@@ -1,0 +1,17 @@
+{
+  // NextMovie auf Cloudflare (Worker + Static Assets).
+  // Cloudflare legt neue Git-Projekte als Worker an und deployt mit
+  // "npx wrangler deploy" – diese Datei sagt Wrangler, was zu tun ist,
+  // damit der Build nicht mehr mit dem "functions-Verzeichnis"-Fehler
+  // abbricht. Die Website-Dateien liegen im Hauptordner ("."),
+  // die Trailer-Suche läuft im Worker unter /api/trailer.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nextmovie",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-04-01",
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  }
+}

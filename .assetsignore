@@ -1,0 +1,18 @@
+# Diese Dateien/Ordner gehören NICHT auf die öffentliche Website.
+# Cloudflare lädt sonst den ganzen Hauptordner hoch.
+functions/
+supabase/
+scripts/
+src/
+.github/
+node_modules/
+.wrangler/
+ANLEITUNG.txt
+README.md
+wrangler.jsonc
+.gitignore
+.assetsignore
+.env
+.env.*
+.dev.vars
+.dev.vars.*
