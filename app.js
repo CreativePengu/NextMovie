@@ -372,6 +372,7 @@ function trailerHtml(title, autoplay, hideLang) {
     <div class="trailer-bar">
       <span>Trailer: ${esc(title.name)}${title.year ? ` (${title.year})` : ""}</span>
       <span class="spacer"></span>
+      <button type="button" class="lang-btn" data-sound-toggle aria-label="Trailer-Ton an oder aus">${lsGet("nextmovie-trailer-sound-v1", true) ? "🔊 Ton an" : "🔇 Ton aus"}</button>
       ${hideLang ? "" : langToggleHtml()}
     </div>`;
 }
@@ -382,8 +383,35 @@ async function mountTrailer(container, title, autoplay) {
     const info = await fetchTrailer(title, state.lang);
     if (info.youtubeId) title.thumbYoutubeId = info.youtubeId;
     if (!document.body.contains(wrap)) return;
-    const src = `https://www.youtube-nocookie.com/embed/${info.youtubeId}?autoplay=${autoplay ? 1 : 0}&playsinline=1&rel=0`;
+    // Handy-Browser blockieren Autoplay mit Ton (Sina, 2026-12-29:
+    // nächstes Video blieb pausiert stehen). Auf Touch-Geräten
+    // deshalb stumm automatisch starten. Ton wird einmal per
+    // „Ton an"-Knopf eingeschaltet und dann gemerkt: Jeder nächste
+    // Trailer wird per YouTube-Befehl automatisch entstummt, statt
+    // bei jedem Video neu einschalten zu müssen. Am PC mit Ton.
+    const touchDevice = window.matchMedia("(pointer: coarse)").matches;
+    const soundOn = lsGet("nextmovie-trailer-sound-v1", true);
+    const src = `https://www.youtube-nocookie.com/embed/${info.youtubeId}?autoplay=${autoplay ? 1 : 0}&playsinline=1&rel=0&enablejsapi=1${autoplay && touchDevice ? "&mute=1" : ""}`;
     wrap.innerHTML = `<iframe src="${src}" title="Trailer: ${esc(displayTitle(title))}" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+    const frame = wrap.querySelector("iframe");
+    const ytCommand = (func, args = []) => {
+      try { frame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), "*"); } catch { /* egal */ }
+    };
+    if (autoplay && touchDevice && soundOn) {
+      // Nach dem stummen Start entstummen und weiterlaufen lassen.
+      [600, 1500, 3000].forEach((ms) => setTimeout(() => {
+        if (!document.body.contains(frame)) return;
+        ytCommand("unMute"); ytCommand("setVolume", [100]); ytCommand("playVideo");
+      }, ms));
+    }
+    const soundBtn = container.querySelector("[data-sound-toggle]");
+    if (soundBtn) soundBtn.addEventListener("click", () => {
+      const next = !lsGet("nextmovie-trailer-sound-v1", true);
+      lsSet("nextmovie-trailer-sound-v1", next);
+      soundBtn.textContent = next ? "🔊 Ton an" : "🔇 Ton aus";
+      if (next) { ytCommand("unMute"); ytCommand("setVolume", [100]); ytCommand("playVideo"); }
+      else ytCommand("mute");
+    });
     if (info.language && info.language !== state.lang) {
       const bar = container.querySelector(".trailer-bar span");
       if (bar) bar.textContent = info.language === "en" ? "Nur englischer Trailer gefunden" : "Nur deutscher Trailer gefunden";
