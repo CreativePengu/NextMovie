@@ -11,7 +11,7 @@
    mit der E-Mail-Adresse (siehe supabase/schema.sql), niemals mit
    dem Passwort.
    Trailer: nur offizielle YouTube-Einbettung, ID über /api/trailer
-   (Cloudflare Pages Function), Deutsch Standard, Englisch umschaltbar.
+   (Cloudflare Worker, src/worker.js), Deutsch Standard, Englisch umschaltbar.
    Suchleiste bei Entdecken wie bei Netflix (beim Tippen eingrenzen),
    kompakte Ansicht für Handy + PC (am PC Trefferliste rechts neben
    der Karte, Listen zweispaltig), Mini-Bilder pro Titel als
@@ -184,6 +184,9 @@ async function loadUserAndDecisions() {
       // Nur die eigenen Entscheidungen aus dem Account. Neuer Account
       // = keine Einträge = alles offen (frischer Start).
       state.decisions = remote;
+    } else {
+      console.error("Entscheidungen laden fehlgeschlagen:", res.status, await res.text().catch(() => ""));
+      toast("Deine Listen konnten nicht geladen werden – bitte Seite neu laden.");
     }
   } catch {
     state.user = null;
@@ -196,7 +199,7 @@ async function loadUserAndDecisions() {
 async function pushDecision(title, d) {
   if (!HAS_SUPABASE || !state.user || !(await ensureFreshSession())) return;
   try {
-    await fetch(`${SUPABASE_URL}/rest/v1/decisions?on_conflict=user_id,title_id`, {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/decisions?on_conflict=user_id,title_id`, {
       method: "POST",
       headers: {
         apikey: ANON_KEY, Authorization: `Bearer ${state.session.access_token}`,
@@ -204,6 +207,13 @@ async function pushDecision(title, d) {
       },
       body: JSON.stringify({ user_id: state.user.id, title_id: title.id, status: d.status, favorite: d.favorite }),
     });
+    if (!res.ok) {
+      // Fehler nicht mehr still schlucken (Bug 2026-12-29: Listen
+      // waren nach Ab-/Anmelden leer, weil das Speichern in der
+      // Datenbank fehlschlug, ohne dass es jemand sah).
+      console.error("Entscheidung speichern fehlgeschlagen:", res.status, await res.text().catch(() => ""));
+      toast("Speichern hat nicht geklappt – bitte nochmal tippen.");
+    }
   } catch { toast("Speichern hat nicht geklappt – bitte Internet prüfen und nochmal tippen."); }
 }
 
