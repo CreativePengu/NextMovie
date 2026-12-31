@@ -42,6 +42,7 @@ const LS = {
   lang: "nextmovie-trailer-lang-v1",
   session: "nextmovie-session-v1",
   trailerCache: "nextmovie-trailer-cache-v1",
+  mode: "nextmovie-mode-v1",
 };
 const lsGet = (k, fallback) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; } catch { return fallback; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* voll/privat */ } };
@@ -70,6 +71,12 @@ const state = {
   deckSearch: "", // Suchleiste bei Entdecken
   searchOpen: false, // Trefferliste unter der Suche aufgeklappt (Handy)
   pinnedName: null, // angetippter Suchtreffer steht vorn auf der Karte
+  // Ansicht (Malik, 2026-12-31): Einfach = nur Plattformen, Karte,
+  // drei Knöpfe und die Listen Geguckt / Noch nicht geguckt.
+  // Erweitert = alles wie bisher. Standard für neue Besucher ist
+  // Einfach, die Wahl bleibt gespeichert.
+  mode: lsGet(LS.mode, "einfach") === "erweitert" ? "erweitert" : "einfach",
+  keepName: null, // aktueller Film bleibt beim Moduswechsel vorn
 };
 if (state.activePlatforms.size === 0) state.activePlatforms = new Set(PLATFORMS.map((p) => p.id));
 
@@ -338,6 +345,10 @@ function queue() {
     const pos = new Map(state.laterOrder.map((name, i) => [name, i]));
     open.sort((a, b) => (pos.get(a.name) ?? -1) - (pos.get(b.name) ?? -1));
   }
+  if (state.keepName) {
+    const i = open.findIndex((t) => t.name === state.keepName);
+    if (i > 0) open.unshift(open.splice(i, 1)[0]);
+  }
   return open;
 }
 
@@ -518,6 +529,10 @@ function badgesHtml(t) {
   parts.push(`<span class="badge meta">${t.kind === "film" ? "Film" : "Serie"}${t.year ? ` · ${t.year}` : ""} · ${esc(t.genre)}</span>`);
   return `<div class="badges">${parts.join("")}</div>`;
 }
+function simpleBadgesHtml(t) {
+  const parts = (t.platforms || []).map((p) => `<span class="badge ${p}">${PLATFORM_LABEL[p]}</span>`);
+  return `<div class="badges">${parts.join("")}</div>`;
+}
 function platformLinksHtml(t) {
   const q = encodeURIComponent(displayTitle(t));
   const links = [];
@@ -546,6 +561,7 @@ function decide(title, status, favorite) {
   const before = decisionOf(title);
   const next = { status, favorite: status === "nein" ? false : !!favorite };
   state.lastDecision = { title, before };
+  state.keepName = null;
   state.laterOrder = state.laterOrder.filter((name) => name !== title.name);
   if (state.pinnedName === title.name) state.pinnedName = null;
   if (next.status === "offen" && !next.favorite) delete state.decisions[title.name];
@@ -578,6 +594,7 @@ function skipLater(title) {
   if (!state.user) { openAuth(); return; }
   const card = $("#swipe-card");
   const apply = () => {
+    state.keepName = null;
     state.laterOrder = [...state.laterOrder.filter((name) => name !== title.name), title.name];
     if (state.pinnedName === title.name) state.pinnedName = null;
     state.trailerClosedFor = null;
@@ -640,6 +657,7 @@ function renderPlatformBar() {
       state.activePlatforms.delete(id);
     } else state.activePlatforms.add(id);
     lsSet(LS.platforms, [...state.activePlatforms]);
+    state.keepName = null;
     state.laterOrder = [];
     state.pinnedName = null;
     renderAll();
@@ -715,6 +733,7 @@ function categoryOptions() {
 }
 function renderSwipe() {
   const el = $("#view-swipe");
+  if (state.mode === "einfach") { renderSwipeSimple(el); return; }
   const c = counts();
   const q = queue();
   const current = q[0];
@@ -795,6 +814,39 @@ function renderSwipe() {
   void fillThumbnails(q.slice(0, 13));
   wireCommon(el, current);
 }
+function renderSwipeSimple(el) {
+  const q = queue();
+  const current = q[0];
+  if (!current) {
+    el.innerHTML = `<div class="empty"><h2>Alles durchgewischt 🎉</h2>
+      <p>Für die eingeschalteten Plattformen ist nichts mehr offen.<br>
+      Deine Listen findest du oben bei „Geguckt“ und „Noch nicht geguckt“.</p></div>`;
+    return;
+  }
+  state.keepName = current.name;
+  el.innerHTML = `
+    <article class="card card-simple" id="swipe-card">
+      <div class="stamp left" id="stamp-left">GEGUCKT</div>
+      <div class="stamp right" id="stamp-right">NOCH NICHT GEGUCKT</div>
+      ${simpleBadgesHtml(current)}
+      <div class="title-row"><h1>${esc(displayTitle(current))}</h1></div>
+      <div class="sub">${current.kind === "film" ? "Film" : "Serie"}${current.year ? ` · ${current.year}` : ""} · ${esc(current.genre)}</div>
+      ${trailerHtml(current, true, true)}
+    </article>
+    <div class="decide decide-simple">
+      <button type="button" class="btn-geguckt" id="btn-geguckt">Geguckt</button>
+      <button type="button" class="btn-will" id="btn-will">Noch nicht geguckt</button>
+      <button type="button" class="btn-spaeter" id="btn-spaeter" aria-label="Später – bleibt offen, rutscht ans Ende und kommt später wieder">Später</button>
+    </div>`;
+  if (state.user) void mountTrailer(el, current, true);
+  const next = q.find((t) => t.name !== current.name);
+  if (next) setTimeout(() => { void fetchTrailer(next, state.lang).catch(() => {}); }, 1500);
+  $("#btn-geguckt").addEventListener("click", () => decideAnimated(current, "geguckt", false));
+  $("#btn-will").addEventListener("click", () => decideAnimated(current, "will", decisionOf(current).favorite));
+  $("#btn-spaeter").addEventListener("click", () => skipLater(current));
+  attachSwipe(current);
+  void fillThumbnails(q.slice(0, 13));
+}
 function undoHtml() {
   return `<div class="undo-row">${state.lastDecision
     ? `<button type="button" id="undo-btn">↩ Rückgängig: „${esc(displayTitle(state.lastDecision.title))}“</button>` : ""}</div>`;
@@ -874,7 +926,7 @@ function renderList() {
   }[state.view] || "Leer.";
   $("#list-items").innerHTML = items.length === 0
     ? `<div class="empty"><p>${emptyText}</p></div>`
-    : shown.map((t) => itemHtml(t)).join("") +
+    : shown.map((t) => state.mode === "einfach" ? itemHtmlSimple(t) : itemHtml(t)).join("") +
       (items.length > shown.length
         ? `<button type="button" class="more-btn" id="more-btn">Mehr anzeigen (${shown.length} von ${items.length})</button>` : "");
   const more = $("#more-btn");
@@ -920,6 +972,28 @@ function itemHtml(t) {
       <button type="button" class="white" data-act="fav" data-name="${esc(t.name)}">Geguckt + Gefällt mir ★</button>
       <button type="button" class="white" data-act="nein" data-name="${esc(t.name)}">Gefällt mir gar nicht</button>
       ${d.status !== "offen" || d.favorite ? `<button type="button" data-act="offen" data-name="${esc(t.name)}">Aus Liste entfernen · zurück zu Entdecken</button>` : ""}
+    </div>
+  </article>`;
+}
+function itemHtmlSimple(t) {
+  const d = decisionOf(t);
+  const playing = state.playingListKey === t.name;
+  return `<article class="item" data-item="${esc(t.name)}">
+    <div class="item-head">${thumbHtml(t, "thumb thumb-item")}
+      <div class="item-head-text">
+        ${simpleBadgesHtml(t)}
+        <h3>${esc(displayTitle(t))}</h3>
+        <div class="sub">${t.kind === "film" ? "Film" : "Serie"}${t.year ? ` · ${t.year}` : ""} · ${esc(t.genre)}</div>
+      </div>
+    </div>
+    ${playing ? trailerHtml(t, true, true) : ""}
+    ${platformLinksHtml(t)}
+    <div class="item-actions">
+      <button type="button" data-act="trailer" data-name="${esc(t.name)}">${playing ? "Trailer schließen" : "▶ Trailer"}</button>
+      ${d.status === "will"
+        ? `<button type="button" class="red" data-act="geguckt" data-name="${esc(t.name)}">→ Geguckt</button>`
+        : `<button type="button" class="green" data-act="will" data-name="${esc(t.name)}">→ Noch nicht geguckt</button>`}
+      <button type="button" data-act="offen" data-name="${esc(t.name)}">Aus Liste entfernen · zurück zu Entdecken</button>
     </div>
   </article>`;
 }
@@ -1012,7 +1086,50 @@ function renderAside() {
   wireResultRows($("#aside-items"));
   void fillThumbnails(titles.slice(0, 30));
 }
+function setMode(mode) {
+  if (state.mode === mode) return;
+  const current = queue()[0];
+  if (current && state.view === "wischen") state.keepName = current.name;
+  state.mode = mode;
+  lsSet(LS.mode, mode);
+  if (mode === "einfach" && !["wischen", "will", "geguckt"].includes(state.view)) state.view = "wischen";
+  if (mode === "einfach") { state.deckSearch = ""; state.pinnedName = null; state.searchOpen = false; const ds = $("#deck-search"); if (ds) ds.value = ""; }
+  renderAll();
+}
+function renderModeSwitch() {
+  document.body.classList.toggle("mode-einfach", state.mode === "einfach");
+  document.body.classList.toggle("mode-erweitert", state.mode === "erweitert");
+  let el = $("#mode-switch");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "mode-switch";
+    el.setAttribute("role", "group");
+    el.setAttribute("aria-label", "Ansicht wählen: Einfach oder Erweitert");
+    const topbar = $("#topbar");
+    topbar.appendChild(el);
+  }
+  el.innerHTML = `
+    <button type="button" data-mode="einfach" class="${state.mode === "einfach" ? "on" : ""}" aria-pressed="${state.mode === "einfach"}">Einfach</button>
+    <button type="button" data-mode="erweitert" class="${state.mode === "erweitert" ? "on" : ""}" aria-pressed="${state.mode === "erweitert"}">Erweitert</button>`;
+  el.querySelectorAll("[data-mode]").forEach((btn) =>
+    btn.addEventListener("click", () => setMode(btn.dataset.mode)));
+  let tabs = $("#simple-tabs");
+  if (!tabs) {
+    tabs = document.createElement("nav");
+    tabs.id = "simple-tabs";
+    tabs.setAttribute("aria-label", "Entdecken und Listen");
+    $("#platform-bar").after(tabs);
+  }
+  const c = counts();
+  const simpleTabs = [["wischen", "Entdecken"], ["geguckt", `Geguckt (${c.geguckt})`], ["will", `Noch nicht geguckt (${c.will})`]];
+  tabs.innerHTML = simpleTabs.map(([id, label]) =>
+    `<button type="button" class="simple-tab ${id === "wischen" ? "main" : ""} ${state.view === id ? "on" : ""}" data-simple-view="${id}">${label}</button>`).join("");
+  tabs.hidden = state.mode !== "einfach";
+  tabs.querySelectorAll("[data-simple-view]").forEach((btn) =>
+    btn.addEventListener("click", () => { state.view = btn.dataset.simpleView; state.listLimit = 60; renderAll(); }));
+}
 function renderAll() {
+  renderModeSwitch();
   renderPlatformBar();
   renderExtraBar();
   renderTabs();
@@ -1022,6 +1139,16 @@ function renderAll() {
   renderDeckSearch();
   if (swipe) renderSwipe(); else renderList();
   renderAside();
+  const einfach = state.mode === "einfach";
+  $("#tabs").hidden = einfach;
+  $("#extra-bar").hidden = einfach;
+  if (einfach) {
+    $("#deck-search-wrap").hidden = true;
+    $("#aside").hidden = true;
+    $("#list-tools").hidden = true;
+  } else {
+    $("#list-tools").hidden = false;
+  }
 }
 
 /* ---------------- Account-Dialog ---------------- */
@@ -1151,6 +1278,7 @@ document.addEventListener("keydown", (e) => {
   const d = decisionOf(current);
   if (e.key === "ArrowLeft") decideAnimated(current, "geguckt", false);
   else if (e.key === "ArrowRight") decideAnimated(current, "will", d.favorite);
+  else if (state.mode === "einfach") return;
   else if (e.key === "ArrowUp") decideAnimated(current, "geguckt", true);
   else if (e.key === "ArrowDown") decideAnimated(current, "nein", false);
 });

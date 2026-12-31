@@ -23,13 +23,19 @@ a{color:#7cc4ff}
 #account-btn{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:800}
 #logout-btn{background:#fff;border-color:#fff;color:#111;font-weight:900;white-space:nowrap}
 #platform-bar{display:flex;gap:.4rem;margin-top:.35rem}
-.platform-btn{flex:1;font-weight:800;font-size:.82rem;padding:.5rem .2rem;opacity:.38;border-width:2px}
-.platform-btn.on{opacity:1}
-.platform-btn small{display:block;font-weight:600;font-size:.68rem;color:var(--dim)}
-.platform-btn[data-p="netflix"]{border-color:var(--netflix)}
-.platform-btn[data-p="prime"]{border-color:var(--prime)}
-.platform-btn[data-p="disney"]{border-color:var(--disney)}
-.platform-btn[data-p="rtlplus"]{border-color:var(--rtlplus)}
+.platform-btn{flex:1;font-weight:800;font-size:.82rem;padding:.5rem .2rem;border-width:2px;
+  background:#2a2a33;border-color:#3a3a44;color:#8a8a93}
+.platform-btn small{display:block;font-weight:600;font-size:.68rem;color:#8a8a93}
+.platform-btn.on{color:#fff}
+.platform-btn.on small{color:rgba(255,255,255,.85)}
+.platform-btn.on[data-p="netflix"]{background:var(--netflix);border-color:var(--netflix);
+  box-shadow:0 0 14px rgba(229,9,20,.55)}
+.platform-btn.on[data-p="prime"]{background:#0077a8;border-color:#00a8e1;
+  box-shadow:0 0 14px rgba(0,168,225,.55)}
+.platform-btn.on[data-p="disney"]{background:var(--disney);border-color:var(--disney);
+  box-shadow:0 0 14px rgba(47,111,237,.55)}
+.platform-btn.on[data-p="rtlplus"]{background:var(--rtlplus);border-color:var(--rtlplus);
+  box-shadow:0 0 14px rgba(230,0,126,.55)}
 #extra-bar{margin-top:.4rem;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:.45rem .7rem}
 #extra-bar summary{cursor:pointer;font-size:.85rem;font-weight:700;color:var(--dim);min-height:1.6rem}
 #extra-options{padding-top:.4rem}
@@ -281,3 +287,38 @@ a{color:#7cc4ff}
 .platform-links a.plink.prime{background:#0077a8}
 .platform-links a.plink.disney{background:var(--disney)}
 .platform-links a.plink.rtlplus{background:var(--rtlplus)}
+
+/* Ansicht Einfach/Erweitert (Malik, 2026-12-31): Einfach zeigt nur
+   Plattformen, Karte mit Trailer, drei Knöpfe und die Listen
+   Geguckt / Noch nicht geguckt. Erweitert bleibt wie bisher. */
+#mode-switch{display:flex;gap:.3rem;background:var(--surface);border:1px solid var(--border);
+  border-radius:999px;padding:.25rem;margin-top:.35rem}
+#mode-switch button{flex:1;border:none;background:transparent;border-radius:999px;
+  font-weight:800;font-size:.88rem;padding:.45rem .5rem;min-height:2.3rem;color:var(--dim)}
+#mode-switch button.on{background:var(--text);color:#111}
+#simple-tabs{display:flex;gap:.35rem;margin-top:.45rem}
+.simple-tab{flex:1 1 0;min-width:0;font-weight:800;font-size:.82rem;padding:.6rem .25rem;text-align:center}
+.simple-tab.main{background:var(--accent);color:#fff;border-color:transparent;opacity:.8}
+.simple-tab.on{background:var(--text);color:#111;border-color:var(--text)}
+.simple-tab.main.on{background:var(--accent);color:#fff;opacity:1;box-shadow:inset 0 0 0 2px #fff}
+body.mode-einfach #tabs,body.mode-einfach #extra-bar,
+body.mode-einfach #deck-search-wrap,body.mode-einfach #aside,
+body.mode-einfach #list-tools{display:none!important}
+.decide-simple{grid-template-columns:1fr 1.25fr 1fr}
+.decide-simple button{padding:1rem .35rem;font-size:1.02rem}
+.card-simple h1{font-size:1.6rem}
+@media (min-width:1024px){
+  body.mode-einfach #app{max-width:820px}
+  body.mode-einfach #main{grid-template-columns:minmax(0,1fr)}
+  body.mode-einfach .trailer-wrap{width:min(100%,calc(52dvh*16/9))}
+}
+@media (max-width:560px){
+  #mode-switch{margin-top:.25rem;padding:.2rem}
+  #mode-switch button{font-size:.82rem;padding:.35rem .4rem;min-height:2.05rem}
+  #simple-tabs{margin-top:.35rem;gap:.3rem}
+  .simple-tab{font-size:.76rem;padding:.45rem .15rem}
+  .card-simple h1{font-size:1.2rem}
+  body.mode-einfach .trailer-wrap{width:min(100%,calc(38dvh*16/9))}
+  .decide-simple{position:sticky;bottom:calc(.5rem + env(safe-area-inset-bottom));z-index:20}
+  .decide-simple button{padding:.8rem .25rem;font-size:.92rem;box-shadow:0 6px 18px rgba(0,0,0,.55)}
+}
