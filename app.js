@@ -43,6 +43,7 @@ const LS = {
   session: "nextmovie-session-v1",
   trailerCache: "nextmovie-trailer-cache-v1",
   mode: "nextmovie-mode-v1",
+  simpleKind: "nextmovie-simple-kind-v1",
 };
 const lsGet = (k, fallback) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; } catch { return fallback; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* voll/privat */ } };
@@ -76,6 +77,11 @@ const state = {
   // Erweitert = alles wie bisher. Standard für neue Besucher ist
   // Einfach, die Wahl bleibt gespeichert.
   mode: lsGet(LS.mode, "einfach") === "erweitert" ? "erweitert" : "einfach",
+  // Serie/Film-Auswahl nur im Einfach-Modus (Malik, 2027-01-02),
+  // getrennt vom Erweitert-Filter (state.kind), damit Erweitert
+  // unverändert bleibt. Wahl wird auf dem Gerät gemerkt.
+  simpleKind: ["serie", "film"].includes(lsGet(LS.simpleKind, "alle"))
+    ? lsGet(LS.simpleKind, "alle") : "alle",
   keepName: null, // aktueller Film bleibt beim Moduswechsel vorn
 };
 if (state.activePlatforms.size === 0) state.activePlatforms = new Set(PLATFORMS.map((p) => p.id));
@@ -240,7 +246,8 @@ function matchesAvailability(t) {
   return matchesExtras(t);
 }
 function matchesKindCategory(t) {
-  if (state.kind !== "alle" && t.kind !== state.kind) return false;
+  const kind = state.mode === "einfach" ? state.simpleKind : state.kind;
+  if (kind !== "alle" && t.kind !== kind) return false;
   if (state.category === "alle") return true;
   if (state.category.startsWith("genre:")) return t.genre === state.category.slice(6);
   if (state.category.startsWith("tag:")) return (t.tags || []).includes(state.category.slice(4));
@@ -819,7 +826,7 @@ function renderSwipeSimple(el) {
   const current = q[0];
   if (!current) {
     el.innerHTML = `<div class="empty"><h2>Alles durchgewischt 🎉</h2>
-      <p>Für die eingeschalteten Plattformen ist nichts mehr offen.<br>
+      <p>Für die eingeschalteten Plattformen und diese Auswahl ist nichts mehr offen.<br>
       Deine Listen findest du oben bei „Geguckt“ und „Noch nicht geguckt“.</p></div>`;
     return;
   }
@@ -835,8 +842,8 @@ function renderSwipeSimple(el) {
     </article>
     <div class="decide decide-simple">
       <button type="button" class="btn-geguckt" id="btn-geguckt">Geguckt</button>
-      <button type="button" class="btn-will" id="btn-will">Noch nicht geguckt</button>
       <button type="button" class="btn-spaeter" id="btn-spaeter" aria-label="Später – bleibt offen, rutscht ans Ende und kommt später wieder">Später</button>
+      <button type="button" class="btn-will" id="btn-will">Noch nicht geguckt</button>
     </div>`;
   if (state.user) void mountTrailer(el, current, true);
   const next = q.find((t) => t.name !== current.name);
@@ -1127,6 +1134,31 @@ function renderModeSwitch() {
   tabs.hidden = state.mode !== "einfach";
   tabs.querySelectorAll("[data-simple-view]").forEach((btn) =>
     btn.addEventListener("click", () => { state.view = btn.dataset.simpleView; state.listLimit = 60; renderAll(); }));
+  // Serie/Film-Auswahl (Malik, 2027-01-02): zwischen den
+  // Streamingdiensten und den Listen, nur im Einfach-Modus.
+  let kindBar = $("#simple-kind");
+  if (!kindBar) {
+    kindBar = document.createElement("div");
+    kindBar.id = "simple-kind";
+    kindBar.setAttribute("role", "group");
+    kindBar.setAttribute("aria-label", "Serie oder Film auswählen");
+    tabs.before(kindBar);
+  }
+  const kindOptions = [["alle", "Alle"], ["serie", "Serie"], ["film", "Film"]];
+  kindBar.innerHTML = kindOptions.map(([id, label]) =>
+    `<button type="button" data-simple-kind="${id}" class="${state.simpleKind === id ? "on" : ""}" aria-pressed="${state.simpleKind === id}">${label}</button>`).join("");
+  kindBar.hidden = state.mode !== "einfach";
+  kindBar.querySelectorAll("[data-simple-kind]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      if (state.simpleKind === btn.dataset.simpleKind) return;
+      state.simpleKind = btn.dataset.simpleKind;
+      lsSet(LS.simpleKind, state.simpleKind);
+      state.keepName = null;
+      state.laterOrder = [];
+      state.pinnedName = null;
+      state.listLimit = 60;
+      renderAll();
+    }));
 }
 function renderAll() {
   renderModeSwitch();
