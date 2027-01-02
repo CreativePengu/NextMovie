@@ -376,3 +376,16 @@ body.mode-einfach #list-tools{display:none!important}
 #swipe-card .lang-btn{background:rgba(0,0,0,.35);border-color:rgba(255,255,255,.24);color:rgba(255,255,255,.85)}
 #swipe-card .lang-btn.on{background:var(--text);color:#111;border-color:var(--text)}
 #swipe-card .platform-links a:not(.plink){background:rgba(0,0,0,.35);border-color:rgba(255,255,255,.24)}
+
+/* ---------- Gast-Wischen ohne Account (V18) ---------- */
+#guest-dialog{position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:55;
+  display:flex;align-items:flex-end;justify-content:center;padding:1rem}
+#guest-dialog[hidden]{display:none}
+.guest-actions{display:flex;flex-direction:column;gap:.5rem;margin-top:.8rem}
+.guest-actions button{font-weight:900;padding:.8rem;border-radius:14px}
+#guest-continue,#lock-back{background:var(--surface2);color:var(--text)}
+#guest-login,#lock-login{background:var(--accent);border-color:var(--accent);color:#fff}
+#auth-guest{width:100%;margin-top:.7rem;font-weight:900;padding:.8rem;border-radius:14px;
+  background:var(--surface2);color:var(--text)}
+.list-lock{max-width:430px;margin:0 auto}
+.list-lock .guest-actions{text-align:center}

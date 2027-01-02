@@ -1,11 +1,20 @@
 "use strict";
 /* NextMovie – öffentliche Website.
-   Accounts sind Pflicht (Malik, 2026-12-29): Jeder braucht einen
-   eigenen Account mit E-Mail + Passwort (Supabase Auth), startet
+   Wischen geht auch ohne Account (Malik, 2027-01-02, V18):
+   Gäste dürfen Trailer gucken und wischen, ihre Entscheidungen
+   stehen aber nur im Speicher dieser geöffneten Seite – nichts
+   wird gespeichert, nach Schließen/Neuladen ist alles wieder
+   zurückgesetzt, und die Listen (Geguckt / Noch nicht geguckt
+   usw.) zeigen ohne Account eine Anmelde-Sperre. Beim ersten
+   Wischen ohne Account kommt einmal pro Seitenöffnung eine
+   Warnung („Listen werden nicht gespeichert") mit „Trotzdem
+   fortsetzen" oder „Anmelden". Das Anmeldefenster beim Öffnen
+   ist wegklickbar, wenn man nur wischen will.
+   Mit Account (E-Mail + Passwort, Supabase Auth) startet jeder
    frisch mit allen Titeln offen und seine Entscheidungen stehen
    pro Nutzer in der Tabelle "decisions", per RLS nur für den
-   Besitzer. Kein Gast-Modus mehr, keine gemeinsame Liste, die alle
-   verändern. Passwörter verwaltet Supabase Auth nur als Hash, sie
+   Besitzer. Keine gemeinsame Liste, die alle verändern.
+   Passwörter verwaltet Supabase Auth nur als Hash, sie
    sind für niemanden lesbar, auch nicht für den Betreiber. Der
    Betreiber bekommt pro Registrierung eine Benachrichtigung nur
    mit der E-Mail-Adresse (siehe supabase/schema.sql), niemals mit
@@ -124,6 +133,64 @@ function toast(msg) {
   toastTimer = setTimeout(() => { el.hidden = true; }, 3200);
 }
 
+/* ---------------- Gast-Wischen ohne Account (V18) ---------------- */
+/* Nur im Speicher dieser Seitenöffnung, bewusst NICHT in
+   localStorage: Warnung einmal pro Öffnen, Gast-Entscheidungen
+   in state.decisions (pushDecision speichert ohne Account
+   nichts). Seite schließen/neu laden = alles zurückgesetzt. */
+let guestWarned = false;
+let pendingGuestAction = null;
+function ensureGuestDialog() {
+  let dlg = $("#guest-dialog");
+  if (dlg) return dlg;
+  dlg = document.createElement("div");
+  dlg.id = "guest-dialog";
+  dlg.hidden = true;
+  dlg.setAttribute("role", "dialog");
+  dlg.setAttribute("aria-modal", "true");
+  dlg.setAttribute("aria-label", "Ohne Account wischen");
+  dlg.innerHTML = `<div class="dialog-card">
+      <button type="button" class="dialog-close" id="guest-close" aria-label="Schließen">✕</button>
+      <h2>Ohne Account wischen?</h2>
+      <p class="dialog-sub">Du bist nicht angemeldet. Du kannst trotzdem wischen, aber deine Listen werden <strong>nicht gespeichert</strong>: Sobald du die Seite schließt oder neu öffnest, ist alles wieder zurückgesetzt. Geguckt und Noch nicht geguckt gibt es nur mit Account.</p>
+      <div class="guest-actions">
+        <button type="button" id="guest-continue">Trotzdem fortsetzen ohne Anmelden</button>
+        <button type="button" id="guest-login">Anmelden</button>
+      </div>
+    </div>`;
+  document.body.appendChild(dlg);
+  const close = () => { dlg.hidden = true; };
+  $("#guest-continue").addEventListener("click", () => {
+    close();
+    const action = pendingGuestAction;
+    pendingGuestAction = null;
+    if (action) action();
+  });
+  $("#guest-login").addEventListener("click", () => {
+    close();
+    pendingGuestAction = null; // dieser Swipe wird nicht ausgeführt
+    openAuth();
+  });
+  // X / daneben tippen: Warnung weg, dieser Swipe wird nicht
+  // ausgeführt. Gezeigt wurde sie damit einmal – beim nächsten
+  // Wischen kommt sie in dieser Seitenöffnung nicht nochmal.
+  const cancel = () => { close(); pendingGuestAction = null; renderAll(); };
+  $("#guest-close").addEventListener("click", cancel);
+  dlg.addEventListener("click", (e) => { if (e.target.id === "guest-dialog") cancel(); });
+  return dlg;
+}
+/* true = Aktion darf laufen. false = Warnung steht, Aktion
+   läuft erst nach „Trotzdem fortsetzen" (oder gar nicht). */
+function guestGate(action) {
+  if (state.user || guestWarned) return true;
+  guestWarned = true; // nur einmal pro Seitenöffnung
+  pendingGuestAction = action;
+  ensureGuestDialog().hidden = false;
+  renderAll(); // Trailer läuft nicht hinter der Warnung weiter
+  setTimeout(() => $("#guest-continue")?.focus(), 50);
+  return false;
+}
+
 /* ---------------- Daten laden ---------------- */
 async function loadTitles() {
   if (HAS_SUPABASE) {
@@ -196,8 +263,8 @@ async function loadUserAndDecisions() {
     state.user = null;
     state.decisions = {};
     renderAccount();
-    renderAll();
     openAuth();
+    renderAll();
     return;
   }
   try {
@@ -225,8 +292,8 @@ async function loadUserAndDecisions() {
     state.decisions = {};
   }
   renderAccount();
-  renderAll();
   if (!state.user) openAuth();
+  renderAll();
 }
 async function pushDecision(title, d) {
   if (!HAS_SUPABASE || !state.user || !(await ensureFreshSession())) return;
@@ -509,7 +576,7 @@ function randomShortStart() {
 function wireClipControls(container, title) {
   container.querySelectorAll("[data-clip-mode]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      if (!state.user) { openAuth(); return; }
+      // Trailer/Short geht auch ohne Account (V18).
       state.clipMode = btn.dataset.clipMode === "short" ? "short" : "trailer";
       lsSet(LS.clipMode, state.clipMode);
       container.querySelectorAll("[data-clip-mode]").forEach((b) => {
@@ -767,7 +834,9 @@ function renderKeepingScroll() {
   requestAnimationFrame(() => window.scrollTo(0, y));
 }
 function decide(title, status, favorite) {
-  if (!state.user) { openAuth(); return; }
+  // Ohne Account: erst einmalig warnen, dann nur im Speicher
+  // dieser Seite entscheiden (pushDecision speichert nichts).
+  if (!guestGate(() => decide(title, status, favorite))) return;
   const before = decisionOf(title);
   const next = { status, favorite: status === "nein" ? false : !!favorite };
   state.lastDecision = { title, before };
@@ -786,6 +855,9 @@ function decide(title, status, favorite) {
    nicht unten links in die Ecke. */
 let flying = false;
 function decideAnimated(title, status, favorite) {
+  // Warnung vor der Flug-Animation, damit der Titel bei
+  // „Anmelden" nicht schon weggewischt ist.
+  if (!guestGate(() => decideAnimated(title, status, favorite))) return;
   const card = $("#swipe-card");
   if (!card || flying) { decide(title, status, favorite); return; }
   flying = true;
@@ -801,7 +873,7 @@ function decideAnimated(title, status, favorite) {
 }
 /* Später: bleibt offen, rutscht ans Ende, kommt später wieder. */
 function skipLater(title) {
-  if (!state.user) { openAuth(); return; }
+  if (!guestGate(() => skipLater(title))) return;
   const card = $("#swipe-card");
   const apply = () => {
     state.keepName = null;
@@ -845,8 +917,8 @@ function renderAccount() {
       lsSet(LS.session, null);
       toast("Abgemeldet. Deine Listen bleiben im Account gespeichert.");
       renderAccount();
-      renderAll();
       openAuth();
+      renderAll();
     });
   } else {
     el.innerHTML = `<button type="button" id="account-btn">Account / Einloggen</button>`;
@@ -1003,12 +1075,12 @@ function renderSwipe() {
       <button type="button" id="btn-fav">Geguckt + Gefällt mir ★</button>
     </div>
     ${undoHtml()}`;
-    // Autoplay erst nach dem Anmelden (Malik, 2026-12-29): Vorher
-    // blockiert das Anmeldefenster die Seite, ein Trailer darf dann
-    // nicht schon laut im Hintergrund laufen. Ohne Account bleibt
-    // nur das Vorschaubild stehen, kein Video wird geladen.
+    // Trailer läuft auch ohne Account (V18), aber nicht laut
+    // hinter dem offenen Anmeldefenster: Solange es offen ist,
+    // steht nur das Vorschaubild; Wegklicken rendert neu und
+    // startet den Trailer dann.
     wireClipControls(el, current);
-    if (state.user) void mountTrailer(el, current, true);
+    if ($("#auth-dialog").hidden && !($("#guest-dialog") && !$("#guest-dialog").hidden)) void mountTrailer(el, current, true);
     const next = q.find((t) => t.name !== current.name);
     if (next) setTimeout(() => { void fetchTrailer(next, state.lang).then((info) => isKinocheckTrailer(info)).catch(() => {}); }, 1500);
     $("#btn-geguckt").addEventListener("click", () => decideAnimated(current, "geguckt", false));
@@ -1052,7 +1124,7 @@ function renderSwipeSimple(el) {
       <button type="button" class="btn-will" id="btn-will">Noch nicht geguckt</button>
     </div>`;
   wireClipControls(el, current);
-  if (state.user) void mountTrailer(el, current, true);
+  if ($("#auth-dialog").hidden && !($("#guest-dialog") && !$("#guest-dialog").hidden)) void mountTrailer(el, current, true);
   const next = q.find((t) => t.name !== current.name);
   if (next) setTimeout(() => { void fetchTrailer(next, state.lang).then((info) => isKinocheckTrailer(info)).catch(() => {}); }, 1500);
   $("#btn-geguckt").addEventListener("click", () => decideAnimated(current, "geguckt", false));
@@ -1112,6 +1184,24 @@ function listTitlesForView() {
   return filtered.sort((a, b) => displayTitle(a).localeCompare(displayTitle(b), "de"));
 }
 function renderList() {
+  // Listen-Sperre ohne Account (V18): Geguckt / Noch nicht
+  // geguckt (und alle anderen Listen) gibt es nur angemeldet.
+  // Zurück zu Entdecken geht ohne Anmeldung weiter.
+  if (!state.user) {
+    $("#list-tools").hidden = true;
+    $("#list-chips").innerHTML = "";
+    $("#list-items").innerHTML = `<div class="empty list-lock">
+      <h2>🔒 Listen nur mit Account</h2>
+      <p>Wischen geht ohne Anmeldung, aber Geguckt und Noch nicht geguckt werden nur in deinem Account gespeichert. Ohne Account ist nach dem Schließen oder Neuladen der Seite alles wieder zurückgesetzt.</p>
+      <div class="guest-actions">
+        <button type="button" id="lock-login">Anmelden</button>
+        <button type="button" id="lock-back">Zurück zu Entdecken</button>
+      </div>
+    </div>`;
+    $("#lock-login").addEventListener("click", () => openAuth());
+    $("#lock-back").addEventListener("click", () => { state.view = "wischen"; renderAll(); });
+    return;
+  }
   const c = counts();
   $("#list-chips").innerHTML = `<div class="chip-row">
     <button type="button" class="chip" id="pick-btn">🎲 Heute? Zufalls-Titel</button>
@@ -1415,14 +1505,31 @@ function renderAll() {
 // kam erst die falsche Bestätigungs-Mail-Meldung und Einloggen ging
 // erst beim zweiten Klick).
 let authMode = lsGet("nextmovie-has-account-v1", false) ? "login" : "signup";
+function closeAuth() {
+  $("#auth-dialog").hidden = true;
+  // Neu rendern, damit der Trailer auf der Karte startet
+  // (er läuft nicht hinter dem offenen Anmeldefenster).
+  renderAll();
+}
 function openAuth() {
   $("#auth-dialog").hidden = false;
-  // Ohne Account geht nichts: Dialog ist erst nach dem Einloggen
-  // schließbar.
-  $("#auth-close").hidden = !state.user;
+  // Wegklickbar auch ohne Account (V18): Wer nur wischen will,
+  // schließt das Fenster einfach. Listen bleiben gesperrt.
+  $("#auth-close").hidden = false;
+  if (!state.user && !$("#auth-guest")) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "auth-guest";
+    btn.textContent = "Ohne Anmelden nur wischen (Listen werden nicht gespeichert)";
+    btn.addEventListener("click", closeAuth);
+    $("#auth-switch").before(btn);
+  }
+  const guestBtn = $("#auth-guest");
+  if (guestBtn) guestBtn.hidden = !!state.user;
   $("#auth-error").hidden = true;
   $("#auth-info").hidden = true;
   updateAuthMode();
+  renderAll(); // Trailer läuft nicht hinter dem Fenster weiter
   setTimeout(() => $("#auth-email").focus(), 50);
 }
 function updateAuthMode() {
@@ -1447,8 +1554,8 @@ function germanAuthError(msg) {
   return m || "Das hat nicht geklappt. Bitte nochmal versuchen.";
 }
 function wireAuth() {
-  $("#auth-close").addEventListener("click", () => { if (state.user) $("#auth-dialog").hidden = true; });
-  $("#auth-dialog").addEventListener("click", (e) => { if (e.target.id === "auth-dialog" && state.user) $("#auth-dialog").hidden = true; });
+  $("#auth-close").addEventListener("click", closeAuth);
+  $("#auth-dialog").addEventListener("click", (e) => { if (e.target.id === "auth-dialog") closeAuth(); });
   $("#auth-switch").addEventListener("click", () => { authMode = authMode === "signup" ? "login" : "signup"; updateAuthMode(); });
   $("#auth-resend").addEventListener("click", async () => {
     const email = $("#auth-email").value.trim();
@@ -1489,8 +1596,8 @@ function wireAuth() {
         if (data.access_token) {
           lsSet("nextmovie-has-account-v1", true);
           saveSession(data);
-          await loadUserAndDecisions();
           $("#auth-dialog").hidden = true;
+          await loadUserAndDecisions();
           toast("Account erstellt – du startest frisch mit allen Titeln offen. Deine Listen werden in deinem Account gespeichert.");
         } else if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
           // Diese E-Mail hat schon einen Account (Malik, 2026-12-29):
@@ -1513,8 +1620,8 @@ function wireAuth() {
         });
         lsSet("nextmovie-has-account-v1", true);
         saveSession(data);
-        await loadUserAndDecisions();
         $("#auth-dialog").hidden = true;
+        await loadUserAndDecisions();
         toast("Eingeloggt. Deine Listen sind da.");
       }
     } catch (err) {
@@ -1530,6 +1637,8 @@ function wireAuth() {
 /* ---------------- Start ---------------- */
 document.addEventListener("keydown", (e) => {
   if (state.view !== "wischen" || !$("#auth-dialog").hidden) return;
+  const guestDlg = $("#guest-dialog");
+  if (guestDlg && !guestDlg.hidden) return;
   if (e.target.matches("input, select, textarea")) return;
   const current = queue()[0];
   if (!current) return;
@@ -1594,6 +1703,10 @@ function parseAuthHash() {
     return;
   }
   renderAccount();
+  // Ohne gespeicherte Anmeldung kommt das Anmeldefenster
+  // direkt (wegklickbar, V18) – vor dem ersten Rendern,
+  // damit kein Trailer laut dahinter startet.
+  if (!state.session) openAuth();
   renderAll();
   void loadUserAndDecisions();
 })();
