@@ -56,7 +56,6 @@ const LS = {
   // v2 (V15): neuer Schlüssel, damit „Neue zuerst" für alle
   // einmal als Standard an startet, auch wenn v1 auf aus stand.
   newestFirst: "nextmovie-newest-first-v2",
-  clipMode: "nextmovie-clip-mode-v1",
   // V16: youtubeId -> true/false, ob der Trailer vom Kanal
   // KinoCheck kommt (Intro wird dann übersprungen).
   kinocheckCache: "nextmovie-kinocheck-cache-v1",
@@ -105,11 +104,9 @@ const state = {
   // zum Ausschalten (dann wieder gemischt); die Wahl wird auf
   // dem Gerät gemerkt und gilt in Einfach + Erweitert.
   newestFirst: lsGet(LS.newestFirst, true) !== false,
-  // Trailer/Short beim Wischen (Malik, 2027-01-02): „trailer" =
-  // ganzer Trailer ab Anfang, „short" = zufälliger 30-Sekunden-
-  // Ausschnitt aus demselben Trailer-Video. Wahl wird auf dem
-  // Gerät gemerkt und gilt für die nächsten Titel weiter.
-  clipMode: lsGet(LS.clipMode, "trailer") === "short" ? "short" : "trailer",
+  // V19 (Malik, 2027-01-02): Shorts-Funktion entfernt, nur noch
+  // ganzer Trailer. Ein früher gespeicherter Short-Modus wird
+  // nicht mehr gelesen.
   keepName: null, // aktueller Film bleibt beim Moduswechsel vorn
 };
 if (state.activePlatforms.size === 0) state.activePlatforms = new Set(PLATFORMS.map((p) => p.id));
@@ -541,18 +538,16 @@ function isIOS() {
     || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 }
 function clipControlsHtml() {
-  const mode = state.clipMode;
-  return `<span class="clip-controls" role="group" aria-label="Trailer oder Short">
-      <button type="button" class="clip-btn ${mode === "trailer" ? "on" : ""}" data-clip-mode="trailer" aria-pressed="${mode === "trailer"}" aria-label="Trailer neu laden">↻ Trailer neu laden</button>
-      <button type="button" class="clip-btn ${mode === "short" ? "on" : ""}" data-clip-mode="short" aria-pressed="${mode === "short"}" aria-label="Short neu laden, anderer Ausschnitt aus dem Trailer">↻ Short neu laden</button>
+  // V19: nur noch „Trailer neu laden“, kein Short-Knopf mehr.
+  return `<span class="clip-controls" role="group" aria-label="Trailer">
+      <button type="button" class="clip-btn" data-trailer-reload aria-label="Trailer neu laden">↻ Trailer neu laden</button>
     </span>`;
 }
 function trailerHtml(title, autoplay, hideLang, clipControls) {
   const thumbId = thumbIdOf(title);
-  const short = clipControls && state.clipMode === "short";
   return `<div class="trailer-wrap" data-trailer="${esc(title.name)}">
       ${thumbId ? `<img class="trailer-thumb" src="https://i.ytimg.com/vi/${esc(thumbId)}/hqdefault.jpg" alt="" draggable="false" onerror="this.remove()">` : ""}
-      <div class="trailer-msg"><span>${short ? "Short" : "Trailer"} lädt …</span></div>
+      <div class="trailer-msg"><span>Trailer lädt …</span></div>
     </div>
     <div class="trailer-bar">
       ${clipControls ? clipControlsHtml() : `<span class="trailer-label">Trailer: ${esc(title.name)}${title.year ? ` (${title.year})` : ""}</span>`}
@@ -561,29 +556,10 @@ function trailerHtml(title, autoplay, hideLang, clipControls) {
       ${hideLang ? "" : langToggleHtml()}
     </div>`;
 }
-// Zufällige Startsekunde für den Short: nicht ganz am Anfang
-// (dort steht oft nur das Studio-Logo) und nicht so spät, dass
-// kurze Teaser schon vorbei sind. 30 Sekunden Ausschnitt.
-let lastShortStart = null;
-function randomShortStart() {
-  let start = 8 + Math.floor(Math.random() * 43); // 8–50
-  if (lastShortStart !== null && Math.abs(start - lastShortStart) < 10) {
-    start = 8 + ((start - 8 + 21) % 43); // deutlich anderer Ausschnitt
-  }
-  lastShortStart = start;
-  return start;
-}
 function wireClipControls(container, title) {
-  container.querySelectorAll("[data-clip-mode]").forEach((btn) => {
+  container.querySelectorAll("[data-trailer-reload]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      // Trailer/Short geht auch ohne Account (V18).
-      state.clipMode = btn.dataset.clipMode === "short" ? "short" : "trailer";
-      lsSet(LS.clipMode, state.clipMode);
-      container.querySelectorAll("[data-clip-mode]").forEach((b) => {
-        const on = b.dataset.clipMode === state.clipMode;
-        b.classList.toggle("on", on);
-        b.setAttribute("aria-pressed", String(on));
-      });
+      // Trailer neu laden geht auch ohne Account (V18).
       void mountTrailer(container, title, true, true);
     });
   });
@@ -591,9 +567,7 @@ function wireClipControls(container, title) {
 async function mountTrailer(container, title, autoplay, announce) {
   const wrap = container.querySelector(".trailer-wrap");
   if (!wrap) return;
-  // Nur die Wisch-Karte hat Trailer/Short-Knöpfe; in den Listen
-  // bleibt es immer der ganze Trailer.
-  const clipMode = container.querySelector("[data-clip-mode]") ? state.clipMode : "trailer";
+  // V19: immer der ganze Trailer, kein Short-Ausschnitt mehr.
   const seq = (container._mountSeq = (container._mountSeq || 0) + 1);
   try {
     const info = await fetchTrailer(title, state.lang);
@@ -606,29 +580,19 @@ async function mountTrailer(container, title, autoplay, announce) {
     // Trailer nach kurzer Prüfung stumm neu gestartet, damit er
     // wenigstens läuft statt auf Play zu warten.
     const touchDevice = window.matchMedia("(pointer: coarse)").matches;
-    // Short = anderer Ausschnitt: zufälliger Start im selben
-    // Trailer-Video, 30 Sekunden lang (start/end der offiziellen
-    // YouTube-Einbettung). Trailer = von vorn, außer KinoCheck.
-    const shortStart = clipMode === "short" ? randomShortStart() : null;
-    // KinoCheck (V16): ganzer Trailer startet bei Sekunde 3
-    // (Intro übersprungen), andere Trailer normal bei 0.
-    // Beim Short liegt der Zufalls-Start (8–50) ohnehin
-    // hinter dem Intro, dort ändert sich nichts.
-    const kinocheck = shortStart === null ? await isKinocheckTrailer(info) : false;
+    // Trailer = von vorn, außer KinoCheck (V16): dort startet
+    // er bei Sekunde 3 (Intro übersprungen), andere normal bei 0.
+    const kinocheck = await isKinocheckTrailer(info);
     if (!document.body.contains(wrap) || container._mountSeq !== seq) return;
-    const clipParams = shortStart !== null
-      ? `&start=${shortStart}&end=${shortStart + 30}`
-      : (kinocheck ? "&start=3" : "");
+    const clipParams = kinocheck ? "&start=3" : "";
     const src = `https://www.youtube-nocookie.com/embed/${info.youtubeId}?autoplay=${autoplay ? 1 : 0}&playsinline=1&rel=0&enablejsapi=1${clipParams}`;
-    wrap.innerHTML = `<iframe src="${src}" title="${shortStart === null ? "Trailer" : "Short"}: ${esc(displayTitle(title))}" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+    wrap.innerHTML = `<iframe src="${src}" title="Trailer: ${esc(displayTitle(title))}" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
     const frame = wrap.querySelector("iframe");
     container._clipFrame = frame;
     if (announce) {
-      toast(shortStart !== null
-        ? `Short neu geladen – Ausschnitt ab 0:${String(shortStart).padStart(2, "0")}, 30 Sekunden.`
-        : (kinocheck
-          ? "Trailer neu geladen – KinoCheck-Intro übersprungen, ab Sekunde 3."
-          : "Trailer neu geladen – von vorn."));
+      toast(kinocheck
+        ? "Trailer neu geladen – KinoCheck-Intro übersprungen, ab Sekunde 3."
+        : "Trailer neu geladen – von vorn.");
     }
     const soundBtn = container.querySelector("[data-sound-on]");
     if (soundBtn && !soundBtn.dataset.wired) {
@@ -645,7 +609,7 @@ async function mountTrailer(container, title, autoplay, announce) {
       });
     }
     if (soundBtn && announce) {
-      // Neuer Trailer/Short startet auf iPhone wieder stumm.
+      // Neuer Trailer startet auf iPhone wieder stumm.
       soundBtn.classList.add("sound-blink");
       soundBtn.textContent = "🔇 Ton anmachen";
     }
@@ -675,7 +639,7 @@ async function mountTrailer(container, title, autoplay, announce) {
   } catch {
     if (!document.body.contains(wrap)) return;
     const q = encodeURIComponent(`${title.name} ${title.year || ""} Trailer ${state.lang === "de" ? "deutsch" : ""}`);
-    wrap.innerHTML = `<div class="trailer-msg"><span>Kein ${clipMode === "short" ? "Short" : "Trailer"} gefunden.</span>
+    wrap.innerHTML = `<div class="trailer-msg"><span>Kein Trailer gefunden.</span>
       <a href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener">Auf YouTube suchen</a></div>`;
   }
 }

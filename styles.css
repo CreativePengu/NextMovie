@@ -336,14 +336,13 @@ body.mode-einfach #list-tools{display:none!important}
   .decide-simple button{padding:.8rem .25rem;font-size:.92rem;box-shadow:0 6px 18px rgba(0,0,0,.55)}
 }
 
-/* Trailer/Short beim Wischen (Malik, 2027-01-02, V14): zwei
-   Knöpfe direkt unter dem Video, aktiver Modus rot. Kein
-   zusätzlicher Platzbedarf, sie ersetzen die Trailer-Zeile. */
+/* Trailer neu laden beim Wischen (V14, V19 ohne Short): ein
+   Knopf direkt unter dem Video. Kein zusätzlicher Platzbedarf,
+   er ersetzt die Trailer-Zeile. */
 .trailer-bar{flex-wrap:wrap}
 .clip-controls{display:flex;gap:.35rem;flex:1;min-width:0}
 .clip-btn{flex:1;min-width:0;white-space:nowrap;font-weight:800;font-size:.82rem;
   padding:.35rem .45rem;min-height:2.1rem;color:var(--dim)}
-.clip-btn.on{background:var(--accent);border-color:var(--accent);color:#fff}
 @media (max-width:560px){
   .clip-btn{font-size:.76rem;padding:.3rem .35rem;min-height:1.95rem}
 }
@@ -372,8 +371,7 @@ body.mode-einfach #list-tools{display:none!important}
 #swipe-card .trailer-wrap{box-shadow:0 10px 34px -10px rgba(0,0,0,.85), 0 0 0 1px rgba(255,255,255,.10)}
 #swipe-card .trailer-bar{color:rgba(255,255,255,.74)}
 #swipe-card .clip-btn{background:rgba(0,0,0,.35);border-color:rgba(255,255,255,.24);color:rgba(255,255,255,.78)}
-#swipe-card .clip-btn.on{background:var(--accent);border-color:var(--accent);color:#fff}
-#swipe-card .lang-btn{background:rgba(0,0,0,.35);border-color:rgba(255,255,255,.24);color:rgba(255,255,255,.85)}
+#swipe-card #swipe-card .lang-btn{background:rgba(0,0,0,.35);border-color:rgba(255,255,255,.24);color:rgba(255,255,255,.85)}
 #swipe-card .lang-btn.on{background:var(--text);color:#111;border-color:var(--text)}
 #swipe-card .platform-links a:not(.plink){background:rgba(0,0,0,.35);border-color:rgba(255,255,255,.24)}
 
