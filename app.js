@@ -44,6 +44,10 @@ const LS = {
   trailerCache: "nextmovie-trailer-cache-v1",
   mode: "nextmovie-mode-v1",
   simpleKind: "nextmovie-simple-kind-v1",
+  // v2 (V15): neuer Schlüssel, damit „Neue zuerst" für alle
+  // einmal als Standard an startet, auch wenn v1 auf aus stand.
+  newestFirst: "nextmovie-newest-first-v2",
+  clipMode: "nextmovie-clip-mode-v1",
 };
 const lsGet = (k, fallback) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; } catch { return fallback; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* voll/privat */ } };
@@ -82,6 +86,18 @@ const state = {
   // unverändert bleibt. Wahl wird auf dem Gerät gemerkt.
   simpleKind: ["serie", "film"].includes(lsGet(LS.simpleKind, "alle"))
     ? lsGet(LS.simpleKind, "alle") : "alle",
+  // „Neue zuerst" (Malik, 2027-01-02, V15): Standard AN.
+  // Die neuesten Filme/Serien stehen automatisch ganz oben im
+  // Swipestapel (Jahr absteigend, gleiches Jahr gemischt),
+  // ohne dass man einen Button drücken muss. Der Button bleibt
+  // zum Ausschalten (dann wieder gemischt); die Wahl wird auf
+  // dem Gerät gemerkt und gilt in Einfach + Erweitert.
+  newestFirst: lsGet(LS.newestFirst, true) !== false,
+  // Trailer/Short beim Wischen (Malik, 2027-01-02): „trailer" =
+  // ganzer Trailer ab Anfang, „short" = zufälliger 30-Sekunden-
+  // Ausschnitt aus demselben Trailer-Video. Wahl wird auf dem
+  // Gerät gemerkt und gilt für die nächsten Titel weiter.
+  clipMode: lsGet(LS.clipMode, "trailer") === "short" ? "short" : "trailer",
   keepName: null, // aktueller Film bleibt beim Moduswechsel vorn
 };
 if (state.activePlatforms.size === 0) state.activePlatforms = new Set(PLATFORMS.map((p) => p.id));
@@ -347,7 +363,13 @@ function queue() {
     return d.status === "offen" && !d.favorite && matchesAvailability(t);
   });
   const hash = (id) => { const x = Math.sin(state.seed + id * 999.91) * 10000; return x - Math.floor(x); };
-  open.sort((a, b) => hash(a.id) - hash(b.id));
+  if (state.newestFirst) {
+    // Neueste zuerst: Jahr absteigend, gleiches Jahr gemischt,
+    // Titel ohne Jahr ans Ende.
+    open.sort((a, b) => (b.year || 0) - (a.year || 0) || hash(a.id) - hash(b.id));
+  } else {
+    open.sort((a, b) => hash(a.id) - hash(b.id));
+  }
   if (state.laterOrder.length) {
     const pos = new Map(state.laterOrder.map((name, i) => [name, i]));
     open.sort((a, b) => (pos.get(a.name) ?? -1) - (pos.get(b.name) ?? -1));
@@ -388,26 +410,65 @@ function isIOS() {
   return /iPhone|iPad|iPod/.test(navigator.userAgent)
     || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 }
-function trailerHtml(title, autoplay, hideLang) {
+function clipControlsHtml() {
+  const mode = state.clipMode;
+  return `<span class="clip-controls" role="group" aria-label="Trailer oder Short">
+      <button type="button" class="clip-btn ${mode === "trailer" ? "on" : ""}" data-clip-mode="trailer" aria-pressed="${mode === "trailer"}" aria-label="Trailer neu laden, ganzer Trailer von vorn">↻ Trailer neu laden</button>
+      <button type="button" class="clip-btn ${mode === "short" ? "on" : ""}" data-clip-mode="short" aria-pressed="${mode === "short"}" aria-label="Short neu laden, anderer Ausschnitt aus dem Trailer">↻ Short neu laden</button>
+    </span>`;
+}
+function trailerHtml(title, autoplay, hideLang, clipControls) {
   const thumbId = thumbIdOf(title);
+  const short = clipControls && state.clipMode === "short";
   return `<div class="trailer-wrap" data-trailer="${esc(title.name)}">
       ${thumbId ? `<img class="trailer-thumb" src="https://i.ytimg.com/vi/${esc(thumbId)}/hqdefault.jpg" alt="" draggable="false" onerror="this.remove()">` : ""}
-      <div class="trailer-msg"><span>Trailer lädt …</span></div>
+      <div class="trailer-msg"><span>${short ? "Short" : "Trailer"} lädt …</span></div>
     </div>
     <div class="trailer-bar">
-      <span>Trailer: ${esc(title.name)}${title.year ? ` (${title.year})` : ""}</span>
+      ${clipControls ? clipControlsHtml() : `<span class="trailer-label">Trailer: ${esc(title.name)}${title.year ? ` (${title.year})` : ""}</span>`}
       <span class="spacer"></span>
       ${isIOS() ? `<button type="button" class="lang-btn sound-blink" data-sound-on aria-label="Trailer-Ton anmachen">🔇 Ton anmachen</button>` : ""}
       ${hideLang ? "" : langToggleHtml()}
     </div>`;
 }
-async function mountTrailer(container, title, autoplay) {
+// Zufällige Startsekunde für den Short: nicht ganz am Anfang
+// (dort steht oft nur das Studio-Logo) und nicht so spät, dass
+// kurze Teaser schon vorbei sind. 30 Sekunden Ausschnitt.
+let lastShortStart = null;
+function randomShortStart() {
+  let start = 8 + Math.floor(Math.random() * 43); // 8–50
+  if (lastShortStart !== null && Math.abs(start - lastShortStart) < 10) {
+    start = 8 + ((start - 8 + 21) % 43); // deutlich anderer Ausschnitt
+  }
+  lastShortStart = start;
+  return start;
+}
+function wireClipControls(container, title) {
+  container.querySelectorAll("[data-clip-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!state.user) { openAuth(); return; }
+      state.clipMode = btn.dataset.clipMode === "short" ? "short" : "trailer";
+      lsSet(LS.clipMode, state.clipMode);
+      container.querySelectorAll("[data-clip-mode]").forEach((b) => {
+        const on = b.dataset.clipMode === state.clipMode;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-pressed", String(on));
+      });
+      void mountTrailer(container, title, true, true);
+    });
+  });
+}
+async function mountTrailer(container, title, autoplay, announce) {
   const wrap = container.querySelector(".trailer-wrap");
   if (!wrap) return;
+  // Nur die Wisch-Karte hat Trailer/Short-Knöpfe; in den Listen
+  // bleibt es immer der ganze Trailer.
+  const clipMode = container.querySelector("[data-clip-mode]") ? state.clipMode : "trailer";
+  const seq = (container._mountSeq = (container._mountSeq || 0) + 1);
   try {
     const info = await fetchTrailer(title, state.lang);
     if (info.youtubeId) title.thumbYoutubeId = info.youtubeId;
-    if (!document.body.contains(wrap)) return;
+    if (!document.body.contains(wrap) || container._mountSeq !== seq) return;
     // Angemeldet startet der Trailer immer automatisch, mit Ton,
     // wo der Browser es erlaubt (Malik, 2026-12-29: keine
     // Stumm-Funktion). Blockiert das Handy den Ton-Start und das
@@ -415,18 +476,39 @@ async function mountTrailer(container, title, autoplay) {
     // Trailer nach kurzer Prüfung stumm neu gestartet, damit er
     // wenigstens läuft statt auf Play zu warten.
     const touchDevice = window.matchMedia("(pointer: coarse)").matches;
-    const src = `https://www.youtube-nocookie.com/embed/${info.youtubeId}?autoplay=${autoplay ? 1 : 0}&playsinline=1&rel=0&enablejsapi=1`;
-    wrap.innerHTML = `<iframe src="${src}" title="Trailer: ${esc(displayTitle(title))}" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+    // Short = anderer Ausschnitt: zufälliger Start im selben
+    // Trailer-Video, 30 Sekunden lang (start/end der offiziellen
+    // YouTube-Einbettung). Trailer = immer von vorn.
+    const shortStart = clipMode === "short" ? randomShortStart() : null;
+    const clipParams = shortStart === null ? "" : `&start=${shortStart}&end=${shortStart + 30}`;
+    const src = `https://www.youtube-nocookie.com/embed/${info.youtubeId}?autoplay=${autoplay ? 1 : 0}&playsinline=1&rel=0&enablejsapi=1${clipParams}`;
+    wrap.innerHTML = `<iframe src="${src}" title="${shortStart === null ? "Trailer" : "Short"}: ${esc(displayTitle(title))}" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
     const frame = wrap.querySelector("iframe");
+    container._clipFrame = frame;
+    if (announce) {
+      toast(shortStart === null
+        ? "Trailer neu geladen – von vorn."
+        : `Short neu geladen – Ausschnitt ab 0:${String(shortStart).padStart(2, "0")}, 30 Sekunden.`);
+    }
     const soundBtn = container.querySelector("[data-sound-on]");
-    if (soundBtn) soundBtn.addEventListener("click", () => {
-      const cmd = (func, args = []) => {
-        try { frame.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), "*"); } catch { /* egal */ }
-      };
-      cmd("unMute"); cmd("setVolume", [100]); cmd("playVideo");
-      soundBtn.classList.remove("sound-blink");
-      soundBtn.textContent = "🔊 Ton an";
-    });
+    if (soundBtn && !soundBtn.dataset.wired) {
+      soundBtn.dataset.wired = "1";
+      soundBtn.addEventListener("click", () => {
+        const current = container._clipFrame;
+        if (!current) return;
+        const cmd = (func, args = []) => {
+          try { current.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), "*"); } catch { /* egal */ }
+        };
+        cmd("unMute"); cmd("setVolume", [100]); cmd("playVideo");
+        soundBtn.classList.remove("sound-blink");
+        soundBtn.textContent = "🔊 Ton an";
+      });
+    }
+    if (soundBtn && announce) {
+      // Neuer Trailer/Short startet auf iPhone wieder stumm.
+      soundBtn.classList.add("sound-blink");
+      soundBtn.textContent = "🔇 Ton anmachen";
+    }
     if (autoplay && touchDevice) {
       let playing = false;
       const onMsg = (e) => {
@@ -447,13 +529,13 @@ async function mountTrailer(container, title, autoplay) {
       }, 3500);
     }
     if (info.language && info.language !== state.lang) {
-      const bar = container.querySelector(".trailer-bar span");
+      const bar = container.querySelector(".trailer-bar .trailer-label");
       if (bar) bar.textContent = info.language === "en" ? "Nur englischer Trailer gefunden" : "Nur deutscher Trailer gefunden";
     }
   } catch {
     if (!document.body.contains(wrap)) return;
     const q = encodeURIComponent(`${title.name} ${title.year || ""} Trailer ${state.lang === "de" ? "deutsch" : ""}`);
-    wrap.innerHTML = `<div class="trailer-msg"><span>Kein Trailer gefunden.</span>
+    wrap.innerHTML = `<div class="trailer-msg"><span>Kein ${clipMode === "short" ? "Short" : "Trailer"} gefunden.</span>
       <a href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener">Auf YouTube suchen</a></div>`;
   }
 }
@@ -758,6 +840,7 @@ function renderSwipe() {
         <optgroup label="Genre">${genres.map((g) => `<option value="genre:${esc(g)}" ${state.category === `genre:${g}` ? "selected" : ""}>${esc(g)}</option>`).join("")}</optgroup>
         <optgroup label="Stichwörter">${tags.map(([tag, n]) => `<option value="tag:${esc(tag)}" ${state.category === `tag:${tag}` ? "selected" : ""}>${esc(tag)} (${n})</option>`).join("")}</optgroup>
       </select>
+      ${newestToggleHtml()}
       <span class="progress">${decided}/${c.total} · ${progress}%</span>
     </div>`;
   if (!current && searching()) {
@@ -786,7 +869,7 @@ function renderSwipe() {
       <div class="title-row">${thumbHtml(current, "thumb thumb-card")}<h1>${esc(displayTitle(current))}</h1>${langToggleHtml()}</div>
       <div class="sub">${current.kind === "film" ? "Film" : "Serie"}${current.year ? ` · ${current.year}` : ""} · ${esc(current.genre)} – links wischen = geguckt, rechts = noch gucken</div>
       ${tagsHtml(current)}
-      ${trailerHtml(current, true, true)}
+      ${trailerHtml(current, true, true, true)}
       ${platformLinksHtml(current)}
     </article>
     <div class="decide">
@@ -803,6 +886,7 @@ function renderSwipe() {
     // blockiert das Anmeldefenster die Seite, ein Trailer darf dann
     // nicht schon laut im Hintergrund laufen. Ohne Account bleibt
     // nur das Vorschaubild stehen, kein Video wird geladen.
+    wireClipControls(el, current);
     if (state.user) void mountTrailer(el, current, true);
     const next = q.find((t) => t.name !== current.name);
     if (next) setTimeout(() => { void fetchTrailer(next, state.lang).catch(() => {}); }, 1500);
@@ -813,6 +897,7 @@ function renderSwipe() {
     $("#btn-fav").addEventListener("click", () => decideAnimated(current, "geguckt", true));
     attachSwipe(current);
   }
+  el.querySelector(".newest-toggle").addEventListener("click", toggleNewestFirst);
   $("#kind-filter").addEventListener("change", (e) => { state.kind = e.target.value; state.laterOrder = []; renderAll(); });
   $("#category-filter").addEventListener("change", (e) => { state.category = e.target.value; state.laterOrder = []; renderAll(); });
   const gw = $("#goto-will"); if (gw) gw.addEventListener("click", () => { state.view = "will"; renderAll(); });
@@ -838,13 +923,14 @@ function renderSwipeSimple(el) {
       ${simpleBadgesHtml(current)}
       <div class="title-row"><h1>${esc(displayTitle(current))}</h1></div>
       <div class="sub">${current.kind === "film" ? "Film" : "Serie"}${current.year ? ` · ${current.year}` : ""} · ${esc(current.genre)}</div>
-      ${trailerHtml(current, true, true)}
+      ${trailerHtml(current, true, true, true)}
     </article>
     <div class="decide decide-simple">
       <button type="button" class="btn-geguckt" id="btn-geguckt">Geguckt</button>
       <button type="button" class="btn-spaeter" id="btn-spaeter" aria-label="Später – bleibt offen, rutscht ans Ende und kommt später wieder">Später</button>
       <button type="button" class="btn-will" id="btn-will">Noch nicht geguckt</button>
     </div>`;
+  wireClipControls(el, current);
   if (state.user) void mountTrailer(el, current, true);
   const next = q.find((t) => t.name !== current.name);
   if (next) setTimeout(() => { void fetchTrailer(next, state.lang).catch(() => {}); }, 1500);
@@ -1093,6 +1179,23 @@ function renderAside() {
   wireResultRows($("#aside-items"));
   void fillThumbnails(titles.slice(0, 30));
 }
+function newestToggleHtml() {
+  const on = state.newestFirst;
+  return `<button type="button" class="newest-toggle ${on ? "on" : ""}" aria-pressed="${on}" aria-label="Neue Filme und Serien zuerst anzeigen">${on ? "✓ " : ""}Neue zuerst</button>`;
+}
+function toggleNewestFirst() {
+  state.newestFirst = !state.newestFirst;
+  lsSet(LS.newestFirst, state.newestFirst);
+  // Reihenfolge ab jetzt neu: aktueller Titel wird nicht vorn
+  // festgehalten und „Später" beginnt wieder von vorn, damit
+  // „Neue zuerst" wirklich mit dem neuesten Titel startet.
+  state.keepName = null;
+  state.laterOrder = [];
+  renderAll();
+  toast(state.newestFirst
+    ? "Neue zuerst an – beim Wischen kommen die neuesten Titel zuerst."
+    : "Neue zuerst aus – beim Wischen wieder gemischt.");
+}
 function setMode(mode) {
   if (state.mode === mode) return;
   const current = queue()[0];
@@ -1146,7 +1249,9 @@ function renderModeSwitch() {
   }
   const kindOptions = [["alle", "Alle"], ["serie", "Serie"], ["film", "Film"]];
   kindBar.innerHTML = kindOptions.map(([id, label]) =>
-    `<button type="button" data-simple-kind="${id}" class="${state.simpleKind === id ? "on" : ""}" aria-pressed="${state.simpleKind === id}">${label}</button>`).join("");
+    `<button type="button" data-simple-kind="${id}" class="${state.simpleKind === id ? "on" : ""}" aria-pressed="${state.simpleKind === id}">${label}</button>`).join("")
+    + newestToggleHtml();
+  kindBar.querySelector(".newest-toggle").addEventListener("click", toggleNewestFirst);
   kindBar.hidden = state.mode !== "einfach";
   kindBar.querySelectorAll("[data-simple-kind]").forEach((btn) =>
     btn.addEventListener("click", () => {

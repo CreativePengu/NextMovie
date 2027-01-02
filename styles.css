@@ -301,6 +301,11 @@ a{color:#7cc4ff}
 #simple-kind button{flex:1;border:none;background:transparent;border-radius:999px;
   font-weight:800;font-size:.85rem;padding:.35rem .5rem;min-height:2.1rem;color:var(--dim)}
 #simple-kind button.on{background:var(--text);color:#111}
+#simple-kind .newest-toggle{flex:1.5;margin-left:.35rem;background:var(--surface2);white-space:nowrap}
+#simple-kind .newest-toggle.on{background:var(--accent);color:#fff}
+.swipe-tools .newest-toggle{flex:1;min-width:0;font-weight:800;font-size:.85rem;
+  padding:.4rem .5rem;min-height:2.3rem;color:var(--dim);white-space:nowrap}
+.swipe-tools .newest-toggle.on{background:var(--accent);border-color:var(--accent);color:#fff}
 #simple-tabs{display:flex;gap:.35rem;margin-top:.45rem}
 .simple-tab{flex:1 1 0;min-width:0;font-weight:800;font-size:.82rem;padding:.6rem .25rem;text-align:center}
 .simple-tab.main{background:var(--accent);color:#fff;border-color:transparent;opacity:.8}
@@ -322,10 +327,23 @@ body.mode-einfach #list-tools{display:none!important}
   #mode-switch button{font-size:.82rem;padding:.35rem .4rem;min-height:2.05rem}
   #simple-kind{margin-top:.3rem;padding:.15rem}
   #simple-kind button{font-size:.8rem;padding:.28rem .4rem;min-height:1.9rem}
+  .swipe-tools .newest-toggle{font-size:.8rem;padding:.3rem .45rem;min-height:2.1rem}
   #simple-tabs{margin-top:.35rem;gap:.3rem}
   .simple-tab{font-size:.76rem;padding:.45rem .15rem}
   .card-simple h1{font-size:1.2rem}
   body.mode-einfach .trailer-wrap{width:min(100%,calc(38dvh*16/9))}
   .decide-simple{position:sticky;bottom:calc(.5rem + env(safe-area-inset-bottom));z-index:20}
   .decide-simple button{padding:.8rem .25rem;font-size:.92rem;box-shadow:0 6px 18px rgba(0,0,0,.55)}
+}
+
+/* Trailer/Short beim Wischen (Malik, 2027-01-02, V14): zwei
+   Knöpfe direkt unter dem Video, aktiver Modus rot. Kein
+   zusätzlicher Platzbedarf, sie ersetzen die Trailer-Zeile. */
+.trailer-bar{flex-wrap:wrap}
+.clip-controls{display:flex;gap:.35rem;flex:1;min-width:0}
+.clip-btn{flex:1;min-width:0;white-space:nowrap;font-weight:800;font-size:.82rem;
+  padding:.35rem .45rem;min-height:2.1rem;color:var(--dim)}
+.clip-btn.on{background:var(--accent);border-color:var(--accent);color:#fff}
+@media (max-width:560px){
+  .clip-btn{font-size:.76rem;padding:.3rem .35rem;min-height:1.95rem}
 }
