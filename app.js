@@ -673,6 +673,54 @@ async function fillThumbnails(candidates) {
   thumbFilling = false;
 }
 
+/* ---------------- Deep-Farben der Wisch-Karte ---------------- */
+/* Wie ganz am Anfang (Malik, 2027-01-02, V17): Der Kasten um
+   Titel + Trailer wechselt mit jedem neuen Trailer die Farbe.
+   Alles tiefe, dunkle Netflix-artige Töne (dunkles Rot, Bordeaux,
+   Nachtblau, Petrol, Violett, Smaragd ...), als Verlauf ins fast
+   Schwarze, damit weiße Schrift und Trailer gut lesbar bleiben.
+   Die Farbe hängt am Titel (gleicher Titel = gleiche Farbe,
+   auch bei erneutem Rendern oder Moduswechsel) und ist beim
+   nächsten Titel garantiert eine andere als beim vorigen. */
+const CARD_THEMES = [
+  ["#5c0a10", "#160407", "rgba(229,9,20,.45)"],   // tiefes Netflix-Rot
+  ["#3d0a2e", "#12040e", "rgba(214,51,132,.40)"], // dunkles Magenta
+  ["#0a1e4a", "#040814", "rgba(47,111,237,.42)"], // Nachtblau
+  ["#06333a", "#031214", "rgba(20,184,166,.36)"], // Petrol
+  ["#2a0a4a", "#0d0418", "rgba(147,51,234,.42)"], // Violett
+  ["#06351f", "#03120a", "rgba(34,197,94,.34)"],  // Smaragd
+  ["#4a2405", "#170b02", "rgba(245,158,11,.36)"], // dunkles Bernstein
+  ["#4a0d1c", "#16040a", "rgba(225,29,72,.42)"],  // Bordeaux
+  ["#0b2a4a", "#04101c", "rgba(0,168,225,.38)"],  // tiefes Prime-Blau
+  ["#33124d", "#10061c", "rgba(192,38,211,.36)"], // dunkles Fuchsia
+  ["#123524", "#05140d", "rgba(52,211,153,.30)"], // Tannengrün
+  ["#3a1c05", "#140a02", "rgba(234,88,12,.38)"],  // dunkles Orange
+];
+const cardThemeByTitle = new Map();
+let lastCardTitleKey = null;
+let lastCardThemeIndex = -1;
+function cardThemeStyle(t) {
+  const key = `${t.name}|${t.year || ""}`;
+  let idx = cardThemeByTitle.get(key);
+  if (idx === undefined) {
+    let hash = 0;
+    for (const ch of key) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+    idx = hash % CARD_THEMES.length;
+    cardThemeByTitle.set(key, idx);
+  }
+  // Neuer Titel, aber gleiche Farbe wie der vorige (auch beim
+  // Zurückgehen per Rückgängig/Suche): eine weiter, damit der
+  // Wechsel immer sichtbar ist, und die neue Farbe merken.
+  if (key !== lastCardTitleKey && idx === lastCardThemeIndex) {
+    idx = (idx + 1) % CARD_THEMES.length;
+    cardThemeByTitle.set(key, idx);
+  }
+  lastCardTitleKey = key;
+  lastCardThemeIndex = idx;
+  const [a, b, glow] = CARD_THEMES[idx];
+  return `style="--card-a:${a};--card-b:${b};--card-glow:${glow}"`;
+}
+
 /* ---------------- Bausteine ---------------- */
 function badgesHtml(t) {
   const parts = (t.platforms || []).map((p) => `<span class="badge ${p}">${PLATFORM_LABEL[p]}</span>`);
@@ -935,7 +983,7 @@ function renderSwipe() {
     </div>${undoHtml()}`;
   } else {
     el.innerHTML = `${tools}
-    <article class="card" id="swipe-card">
+    <article class="card" id="swipe-card" ${cardThemeStyle(current)}>
       <div class="stamp left" id="stamp-left">GEGUCKT</div>
       <div class="stamp right" id="stamp-right">NOCH GUCKEN</div>
       ${badgesHtml(current)}
@@ -990,7 +1038,7 @@ function renderSwipeSimple(el) {
   }
   state.keepName = current.name;
   el.innerHTML = `
-    <article class="card card-simple" id="swipe-card">
+    <article class="card card-simple" id="swipe-card" ${cardThemeStyle(current)}>
       <div class="stamp left" id="stamp-left">GEGUCKT</div>
       <div class="stamp right" id="stamp-right">NOCH NICHT GEGUCKT</div>
       ${simpleBadgesHtml(current)}
