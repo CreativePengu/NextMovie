@@ -110,6 +110,8 @@ const state = {
   // V20 (Malik, 2027-01-02): Design stark am bisherigen
   // angelehnt, nur kompakter/übersichtlicher; alle Funktionen
   // bleiben. Logo NEXT weiß, MOVIE + Play rot.
+  // V21 (Malik, 2027-01-02): Dasselbe NEXTMOVIE-Logo als
+  // Tab-Icon (Favicon), NEXT weiß, MOVIE + Play rot.
   keepName: null, // aktueller Film bleibt beim Moduswechsel vorn
 };
 if (state.activePlatforms.size === 0) state.activePlatforms = new Set(PLATFORMS.map((p) => p.id));
@@ -1384,7 +1386,22 @@ function setMode(mode) {
   if (mode === "einfach") { state.deckSearch = ""; state.pinnedName = null; state.searchOpen = false; const ds = $("#deck-search"); if (ds) ds.value = ""; }
   renderAll();
 }
+function setFavicon() {
+  if (document.documentElement.dataset.v21Favicon) return;
+  document.documentElement.dataset.v21Favicon = "1";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#0b0b0f"/><text x="256" y="218" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="150" font-weight="900" letter-spacing="-8" fill="#ffffff" textLength="420" lengthAdjust="spacingAndGlyphs">NEXT</text><text x="232" y="368" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="138" font-weight="900" letter-spacing="-7" fill="#e50914" textLength="354" lengthAdjust="spacingAndGlyphs">MOVIE</text><path d="M424 302 L476 336 L424 370 Z" fill="#e50914"/></svg>`;
+  const href = "data:image/svg+xml," + encodeURIComponent(svg);
+  let links = [...document.querySelectorAll('link[rel~="icon"]')];
+  if (!links.length) {
+    const link = document.createElement("link");
+    link.rel = "icon";
+    document.head.appendChild(link);
+    links = [link];
+  }
+  links.forEach((link) => { link.type = "image/svg+xml"; link.href = href; });
+}
 function renderBrand() {
+  setFavicon();
   const brand = $(".brand");
   if (!brand || brand.dataset.v20) return;
   brand.dataset.v20 = "1";
