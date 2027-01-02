@@ -48,6 +48,9 @@ const LS = {
   // einmal als Standard an startet, auch wenn v1 auf aus stand.
   newestFirst: "nextmovie-newest-first-v2",
   clipMode: "nextmovie-clip-mode-v1",
+  // V16: youtubeId -> true/false, ob der Trailer vom Kanal
+  // KinoCheck kommt (Intro wird dann übersprungen).
+  kinocheckCache: "nextmovie-kinocheck-cache-v1",
 };
 const lsGet = (k, fallback) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; } catch { return fallback; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* voll/privat */ } };
@@ -397,6 +400,66 @@ async function fetchTrailer(title, lang) {
   lsSet(LS.trailerCache, trailerCache);
   return data;
 }
+// KinoCheck-Intro überspringen (Malik, 2027-01-02, V16):
+// Trailer vom Kanal KinoCheck starten direkt bei Sekunde 3,
+// alle anderen normal bei Sekunde 0. Der Kanal steht weder im
+// Katalog noch bei bekannten Trailer-IDs aus der Datenbank,
+// deshalb wird er einmal pro Video geprüft und dann auf dem
+// Gerät gemerkt: erst Hinweis aus der API-Antwort (channel /
+// isKinocheck vom Worker), sonst parallel über den eigenen
+// Worker-Endpunkt /api/trailer-channel und direkt über die
+// YouTube-oEmbed-Angabe (author_name). Klappt keine Prüfung
+// (offline, alter Worker, Zeitüberschreitung), startet der
+// Trailer ehrlich normal von vorn und es wird nichts Falsches
+// gemerkt – beim nächsten Mal wird erneut geprüft.
+const kinocheckCache = lsGet(LS.kinocheckCache, {});
+function isKinocheckName(value) {
+  const norm = String(value || "").toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "");
+  return norm.startsWith("kinocheck") || norm.includes("youtubecomkinocheck");
+}
+function rememberKinocheck(youtubeId, value) {
+  kinocheckCache[youtubeId] = value;
+  const keys = Object.keys(kinocheckCache);
+  if (keys.length > 2000) keys.slice(0, keys.length - 2000).forEach((k) => delete kinocheckCache[k]);
+  lsSet(LS.kinocheckCache, kinocheckCache);
+  return value;
+}
+async function fetchJsonWithTimeout(url, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    if (!res.ok) throw new Error(String(res.status));
+    return await res.json();
+  } finally { clearTimeout(timer); }
+}
+async function isKinocheckTrailer(info) {
+  const youtubeId = info && info.youtubeId;
+  if (!youtubeId) return false;
+  if (typeof info.isKinocheck === "boolean") return rememberKinocheck(youtubeId, info.isKinocheck);
+  const channelHint = info.channel || info.authorName || info.authorUrl || "";
+  if (channelHint) return rememberKinocheck(youtubeId, isKinocheckName(channelHint));
+  if (isKinocheckName(info.trailerTitle)) return rememberKinocheck(youtubeId, true);
+  if (typeof kinocheckCache[youtubeId] === "boolean") return kinocheckCache[youtubeId];
+  const viaWorker = fetchJsonWithTimeout(`api/trailer-channel?id=${encodeURIComponent(youtubeId)}`, 1800)
+    .then((d) => {
+      if (typeof d.isKinocheck === "boolean") return d.isKinocheck;
+      if (d.channel || d.authorName || d.authorUrl) return isKinocheckName(d.channel || d.authorName || d.authorUrl);
+      throw new Error("kein Kanal");
+    });
+  const viaOembed = fetchJsonWithTimeout(
+    `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${youtubeId}`)}&format=json`, 1800)
+    .then((d) => {
+      if (d.author_name || d.author_url) return isKinocheckName(d.author_name || d.author_url);
+      throw new Error("kein Kanal");
+    });
+  try {
+    const value = await Promise.any([viaWorker, viaOembed]);
+    return rememberKinocheck(youtubeId, value === true);
+  } catch { return false; }
+}
 function langToggleHtml() {
   return `<span class="lang-toggle">
       <button type="button" class="lang-btn ${state.lang === "de" ? "on" : ""}" data-lang="de" aria-label="Deutscher Trailer">Deutsch</button>
@@ -413,7 +476,7 @@ function isIOS() {
 function clipControlsHtml() {
   const mode = state.clipMode;
   return `<span class="clip-controls" role="group" aria-label="Trailer oder Short">
-      <button type="button" class="clip-btn ${mode === "trailer" ? "on" : ""}" data-clip-mode="trailer" aria-pressed="${mode === "trailer"}" aria-label="Trailer neu laden, ganzer Trailer von vorn">↻ Trailer neu laden</button>
+      <button type="button" class="clip-btn ${mode === "trailer" ? "on" : ""}" data-clip-mode="trailer" aria-pressed="${mode === "trailer"}" aria-label="Trailer neu laden">↻ Trailer neu laden</button>
       <button type="button" class="clip-btn ${mode === "short" ? "on" : ""}" data-clip-mode="short" aria-pressed="${mode === "short"}" aria-label="Short neu laden, anderer Ausschnitt aus dem Trailer">↻ Short neu laden</button>
     </span>`;
 }
@@ -478,17 +541,27 @@ async function mountTrailer(container, title, autoplay, announce) {
     const touchDevice = window.matchMedia("(pointer: coarse)").matches;
     // Short = anderer Ausschnitt: zufälliger Start im selben
     // Trailer-Video, 30 Sekunden lang (start/end der offiziellen
-    // YouTube-Einbettung). Trailer = immer von vorn.
+    // YouTube-Einbettung). Trailer = von vorn, außer KinoCheck.
     const shortStart = clipMode === "short" ? randomShortStart() : null;
-    const clipParams = shortStart === null ? "" : `&start=${shortStart}&end=${shortStart + 30}`;
+    // KinoCheck (V16): ganzer Trailer startet bei Sekunde 3
+    // (Intro übersprungen), andere Trailer normal bei 0.
+    // Beim Short liegt der Zufalls-Start (8–50) ohnehin
+    // hinter dem Intro, dort ändert sich nichts.
+    const kinocheck = shortStart === null ? await isKinocheckTrailer(info) : false;
+    if (!document.body.contains(wrap) || container._mountSeq !== seq) return;
+    const clipParams = shortStart !== null
+      ? `&start=${shortStart}&end=${shortStart + 30}`
+      : (kinocheck ? "&start=3" : "");
     const src = `https://www.youtube-nocookie.com/embed/${info.youtubeId}?autoplay=${autoplay ? 1 : 0}&playsinline=1&rel=0&enablejsapi=1${clipParams}`;
     wrap.innerHTML = `<iframe src="${src}" title="${shortStart === null ? "Trailer" : "Short"}: ${esc(displayTitle(title))}" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
     const frame = wrap.querySelector("iframe");
     container._clipFrame = frame;
     if (announce) {
-      toast(shortStart === null
-        ? "Trailer neu geladen – von vorn."
-        : `Short neu geladen – Ausschnitt ab 0:${String(shortStart).padStart(2, "0")}, 30 Sekunden.`);
+      toast(shortStart !== null
+        ? `Short neu geladen – Ausschnitt ab 0:${String(shortStart).padStart(2, "0")}, 30 Sekunden.`
+        : (kinocheck
+          ? "Trailer neu geladen – KinoCheck-Intro übersprungen, ab Sekunde 3."
+          : "Trailer neu geladen – von vorn."));
     }
     const soundBtn = container.querySelector("[data-sound-on]");
     if (soundBtn && !soundBtn.dataset.wired) {
@@ -889,7 +962,7 @@ function renderSwipe() {
     wireClipControls(el, current);
     if (state.user) void mountTrailer(el, current, true);
     const next = q.find((t) => t.name !== current.name);
-    if (next) setTimeout(() => { void fetchTrailer(next, state.lang).catch(() => {}); }, 1500);
+    if (next) setTimeout(() => { void fetchTrailer(next, state.lang).then((info) => isKinocheckTrailer(info)).catch(() => {}); }, 1500);
     $("#btn-geguckt").addEventListener("click", () => decideAnimated(current, "geguckt", false));
     $("#btn-will").addEventListener("click", () => decideAnimated(current, "will", decisionOf(current).favorite));
     $("#btn-spaeter").addEventListener("click", () => skipLater(current));
@@ -933,7 +1006,7 @@ function renderSwipeSimple(el) {
   wireClipControls(el, current);
   if (state.user) void mountTrailer(el, current, true);
   const next = q.find((t) => t.name !== current.name);
-  if (next) setTimeout(() => { void fetchTrailer(next, state.lang).catch(() => {}); }, 1500);
+  if (next) setTimeout(() => { void fetchTrailer(next, state.lang).then((info) => isKinocheckTrailer(info)).catch(() => {}); }, 1500);
   $("#btn-geguckt").addEventListener("click", () => decideAnimated(current, "geguckt", false));
   $("#btn-will").addEventListener("click", () => decideAnimated(current, "will", decisionOf(current).favorite));
   $("#btn-spaeter").addEventListener("click", () => skipLater(current));
