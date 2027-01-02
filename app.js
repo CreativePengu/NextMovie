@@ -107,9 +107,6 @@ const state = {
   // V19 (Malik, 2027-01-02): Shorts-Funktion entfernt, nur noch
   // ganzer Trailer. Ein früher gespeicherter Short-Modus wird
   // nicht mehr gelesen.
-  // V20 (Malik, 2027-01-02): Design stark am bisherigen
-  // angelehnt, nur kompakter/übersichtlicher; alle Funktionen
-  // bleiben. Logo NEXT weiß, MOVIE + Play rot.
   keepName: null, // aktueller Film bleibt beim Moduswechsel vorn
 };
 if (state.activePlatforms.size === 0) state.activePlatforms = new Set(PLATFORMS.map((p) => p.id));
@@ -966,7 +963,7 @@ function renderTabs() {
     ["nein", "Gefällt mir gar nicht", c.nein], ["offen", "Offen", c.offen],
   ];
   $("#tabs").innerHTML = tabs.map(([id, label, n]) =>
-    `<button type="button" class="tab ${id === "wischen" ? "main" : ""} ${state.view === id ? "on" : ""}" data-view="${id}"><span class="tab-label">${label}</span> <span class="n">${n}</span></button>`).join("");
+    `<button type="button" class="tab ${id === "wischen" ? "main" : ""} ${state.view === id ? "on" : ""}" data-view="${id}">${label} <span class="n">${n}</span></button>`).join("");
   document.querySelectorAll(".tab").forEach((btn) => btn.addEventListener("click", () => {
     state.view = btn.dataset.view;
     state.listLimit = 60;
@@ -1025,9 +1022,9 @@ function renderSwipe() {
     <article class="card" id="swipe-card" ${cardThemeStyle(current)}>
       <div class="stamp left" id="stamp-left">GEGUCKT</div>
       <div class="stamp right" id="stamp-right">NOCH GUCKEN</div>
-      <div class="card-top">${badgesHtml(current)}${langToggleHtml()}</div>
-      <div class="title-row">${thumbHtml(current, "thumb thumb-card")}<h1>${esc(displayTitle(current))}</h1></div>
-      <div class="sub">${current.kind === "film" ? "Film" : "Serie"}${current.year ? ` · ${current.year}` : ""} · ${esc(current.genre)}<span class="swipe-hint"> – links wischen = geguckt, rechts = noch gucken</span></div>
+      ${badgesHtml(current)}
+      <div class="title-row">${thumbHtml(current, "thumb thumb-card")}<h1>${esc(displayTitle(current))}</h1>${langToggleHtml()}</div>
+      <div class="sub">${current.kind === "film" ? "Film" : "Serie"}${current.year ? ` · ${current.year}` : ""} · ${esc(current.genre)} – links wischen = geguckt, rechts = noch gucken</div>
       ${tagsHtml(current)}
       ${trailerHtml(current, true, true, true)}
       ${platformLinksHtml(current)}
@@ -1384,15 +1381,7 @@ function setMode(mode) {
   if (mode === "einfach") { state.deckSearch = ""; state.pinnedName = null; state.searchOpen = false; const ds = $("#deck-search"); if (ds) ds.value = ""; }
   renderAll();
 }
-function renderBrand() {
-  const brand = $(".brand");
-  if (!brand || brand.dataset.v20) return;
-  brand.dataset.v20 = "1";
-  brand.setAttribute("aria-label", "NextMovie");
-  brand.innerHTML = `<span class="brand-next">NEXT</span><span class="brand-movie">MOVIE</span><span class="brand-play" aria-hidden="true">▶</span>`;
-}
 function renderModeSwitch() {
-  renderBrand();
   document.body.classList.toggle("mode-einfach", state.mode === "einfach");
   document.body.classList.toggle("mode-erweitert", state.mode === "erweitert");
   let el = $("#mode-switch");
