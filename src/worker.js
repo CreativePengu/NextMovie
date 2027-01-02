@@ -7,7 +7,10 @@
 // Deutsch: Suche "<Titel> <Jahr> Trailer deutsch", Bewertung wie in der
 // NextMovie-App (deutsch/Netflix-Deutschland/KinoCheck/offiziell/Dauer,
 // Abzug für Reaction/Review/Clip/Fortsetzung) + oEmbed-Prüfung, ob das
-// Video einbettbar ist. Englisch entsprechend. Kein Treffer in der
+// Video einbettbar ist. Englisch entsprechend. Die Antwort enthält
+// zusätzlich channel/isKinocheck, und /api/trailer-channel?id=… nennt
+// den Kanal zu einer bekannten Video-ID (V16: KinoCheck-Intro wird im
+// Frontend ab Sekunde 3 übersprungen). Kein Treffer in der
 // Wunschsprache -> Treffer in der anderen Sprache, ehrlich beschriftet.
 
 const HEADERS = {
@@ -52,12 +55,28 @@ function parseYtResults(html) {
   return out;
 }
 
-async function embeddable(videoId) {
+function isKinocheckName(value) {
+  const norm = String(value || "").toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "");
+  return norm.startsWith("kinocheck") || norm.includes("youtubecomkinocheck");
+}
+
+async function oembedInfo(videoId) {
   try {
     const url = `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`;
     const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(5000) });
-    return res.ok;
-  } catch { return false; }
+    if (!res.ok) return null;
+    const data = await res.json();
+    return {
+      channel: typeof data.author_name === "string" ? data.author_name : "",
+      authorUrl: typeof data.author_url === "string" ? data.author_url : "",
+    };
+  } catch { return null; }
+}
+
+async function embeddable(videoId) {
+  return (await oembedInfo(videoId)) !== null;
 }
 
 async function searchTrailer(name, year, language) {
@@ -109,8 +128,14 @@ async function searchTrailer(name, year, language) {
     return { c, score };
   }).filter((x) => x.score > 40).sort((a, b) => b.score - a.score);
   for (const { c } of scored.slice(0, 3)) {
-    if (await embeddable(c.videoId)) {
-      return { youtubeId: c.videoId, trailerTitle: c.title, language };
+    const info = await oembedInfo(c.videoId);
+    if (info) {
+      const channel = info.channel || c.channel || "";
+      return {
+        youtubeId: c.videoId, trailerTitle: c.title, language,
+        channel, authorUrl: info.authorUrl,
+        isKinocheck: isKinocheckName(channel) || isKinocheckName(info.authorUrl),
+      };
     }
   }
   return null;
@@ -134,9 +159,27 @@ async function handleTrailer(request) {
   }
 }
 
+async function handleTrailerChannel(request) {
+  const url = new URL(request.url);
+  const id = url.searchParams.get("id") || "";
+  if (!/^[\w-]{11}$/.test(id)) return Response.json({ error: "id fehlt" }, { status: 400 });
+  const info = await oembedInfo(id);
+  if (!info) return Response.json({ error: "Kanal nicht gefunden" }, { status: 404 });
+  return Response.json({
+    youtubeId: id, channel: info.channel, authorUrl: info.authorUrl,
+    isKinocheck: isKinocheckName(info.channel) || isKinocheckName(info.authorUrl),
+  }, { headers: { "Cache-Control": "public, max-age=604800" } });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/trailer-channel") {
+      if (request.method !== "GET") {
+        return Response.json({ error: "nur GET" }, { status: 405 });
+      }
+      return handleTrailerChannel(request);
+    }
     if (url.pathname === "/api/trailer") {
       if (request.method !== "GET") {
         return Response.json({ error: "nur GET" }, { status: 405 });
